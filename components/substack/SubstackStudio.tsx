@@ -13,7 +13,7 @@ interface FigDef { id: string; render: string; chapter: string; num: string; tit
 
 const F = (k: string, label: string, hint?: string): Field => ({ k, label, hint });
 const FIGS: FigDef[] = [
-  { id: "cover", render: "cover", chapter: "Publication", num: "", title: "Article cover", kind: "cover", fields: [F("kicker", "Kicker"), F("title", "Title"), F("subtitle", "Subtitle"), F("date", "Date line", "e.g. December 2026")] },
+  { id: "cover", render: "cover", chapter: "Publication", num: "", title: "Article cover", kind: "cover", fields: [] },
   { id: "note", render: "note", chapter: "Publication", num: "", title: "Substack Note (promo, 4:5)", kind: "note", fields: [F("kicker", "Kicker"), F("line1", "Line 1"), F("line2", "Line 2"), F("footer", "Footer")] },
   { id: "f1", render: "f1", chapter: "1 · Diversification", num: "1", title: "Same allocation, different exposure", subtitle: "Two $100,000 portfolios, five holdings each at 20%", kind: "hypo", fields: [F("tech", "Tech tickers"), F("techLabels", "Tech names"), F("cross", "Cross-asset tickers"), F("crossLabels", "Cross-asset names")] },
   { id: "f2", render: "f2", chapter: "1 · Diversification", num: "2", title: "What correlation looks like", subtitle: "Identical axes; each dot is one day's pair of returns (standardized)", kind: "hypo", fields: [F("rhos", "Target ρ (3)", "0.9, 0, -0.9"), F("n", "Points per panel"), F("seed", "Random seed"), F("labels", "Panel titles")] },
@@ -167,7 +167,8 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
   };
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(""), 2200); };
-  const png = async (node: HTMLElement) => { const { toBlob } = await import("html-to-image"); return toBlob(node, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true }); };
+  // Keep each figure's own background (the cover is navy); forcing white here washed it out.
+  const png = async (node: HTMLElement) => { const { toBlob } = await import("html-to-image"); const bg = getComputedStyle(node).backgroundColor; return toBlob(node, { pixelRatio: 2, backgroundColor: bg && bg !== "rgba(0, 0, 0, 0)" ? bg : "#ffffff", cacheBust: true }); };
   const copy = async () => { if (!figRef.current) return; setBusy("copy"); try { const b = await png(figRef.current.firstElementChild as HTMLElement); if (b) { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); flash("Copied — paste into the Substack editor (⌘V)"); } } catch (e) { flash(`Copy failed: ${e instanceof Error ? e.message : e}`); } finally { setBusy(""); } };
   const save = async () => { if (!figRef.current) return; setBusy("png"); try { const b = await png(figRef.current.firstElementChild as HTMLElement); if (b) download(b, `${fileName(def)}.png`); } finally { setBusy(""); } };
   const saveCsv = () => { if (!emp) return; const c = csvFor(sel, emp, cfg); if (c) download(new Blob([c], { type: "text/csv" }), `${fileName(def)}.csv`); };

@@ -948,44 +948,32 @@ function FormulaFig({ p, ...f }: FigProps) {
 }
 
 // ── Cover & Note ───────────────────────────────────────────────────────────
-export function Cover({ p, brand, emp }: { p: Params; brand: Brand; emp: Empirical | null }) {
+export function Cover({ p, emp }: { p: Params; brand: Brand; emp: Empirical | null }) {
+  // Image only: Substack supplies the title. A full correlation matrix of real daily returns,
+  // cross-asset faded into the navy, the technology cluster lit.
   const navy = "#0a1d3b";
-  const serif = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif";
   const m = emp?.allCorr ?? null, raw = emp?.allNames ?? ["NVDA", "AMD", "AVGO", "MSFT", "META", "SPY", "VEA", "IWM", "IEF", "GLD"];
   const N = raw.length, nT = emp ? strs(p, "tech", raw.slice(0, 5)).length : 5;
-  // Cross-asset first, technology last, so the bright technology cluster sits in the open right-hand side.
   const ord = [...Array.from({ length: N - nT }, (_, k) => nT + k), ...Array.from({ length: nT }, (_, k) => k)];
-  const names = ord.map((k) => raw[k]);
-  const cs = 52, x0 = 236, y0 = -146;
+  const cs = 62, x0 = 110, y0 = -190;
   const val = (i: number, j: number) => { const a = ord[i], b = ord[j]; return m ? m[a][b] : a === b ? 1 : (a < nT) === (b < nT) ? 0.55 : 0.2; };
   return (
-    <div style={{ width: W, height: 410, background: navy, position: "relative", overflow: "hidden", fontFamily: SELL, color: "#fff" }}>
+    <div style={{ width: W, height: 410, background: navy, position: "relative", overflow: "hidden", fontFamily: SELL }}>
       <svg width={W} height={410} style={{ position: "absolute", inset: 0 }}>
-        {names.map((_, i) => names.map((__, j) => {
-          const v = val(i, j), tech = ord[i] < nT && ord[j] < nT;
-          const a = i === j ? 0.05 : tech ? 0.3 + 0.75 * Math.min(1, Math.abs(v)) : 0.04 + 0.3 * Math.min(1, Math.abs(v));
+        <rect width={W} height={410} fill={navy} />
+        {ord.map((_, i) => ord.map((__, j) => {
+          const v = val(i, j), tech = ord[i] < nT && ord[j] < nT, diag = i === j;
+          const a = diag ? 0.06 : tech ? 0.3 + 0.75 * Math.min(1, Math.abs(v)) : 0.05 + 0.3 * Math.min(1, Math.abs(v));
           return (
             <g key={`${i}-${j}`}>
-              <rect x={x0 + j * cs} y={y0 + i * cs} width={cs - 2} height={cs - 2} fill={v < 0 ? `rgba(200,205,215,${a * 0.6})` : tech ? `rgba(176,204,242,${Math.min(1, a)})` : `rgba(150,186,234,${a})`} />
-              {m && <text x={x0 + j * cs + (cs - 2) / 2} y={y0 + i * cs + (cs - 2) / 2 + 4} textAnchor="middle" fontSize={11} fill={tech && i !== j ? "#0a1d3b" : "rgba(255,255,255,0.3)"} fontWeight={tech && i !== j ? 600 : 400} style={{ fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</text>}
+              <rect x={x0 + j * cs} y={y0 + i * cs} width={cs - 3} height={cs - 3} fill={tech && !diag ? `rgba(176,204,242,${Math.min(1, a)})` : `rgba(150,186,234,${a})`} />
+              {m && <text x={x0 + j * cs + (cs - 3) / 2} y={y0 + i * cs + (cs - 3) / 2 + 4.5} textAnchor="middle" fontSize={13} fontWeight={tech && !diag ? 600 : 400} fill={tech && !diag ? navy : "rgba(255,255,255,0.28)"} style={{ fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</text>}
             </g>
           );
         }))}
-        {names.map((n, i) => <text key={n} x={x0 - 8} y={y0 + i * cs + (cs - 2) / 2 + 3} textAnchor="end" fontSize={9.5} fill="rgba(255,255,255,0.4)">{n}</text>)}
       </svg>
-      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(90deg, ${navy} 0%, ${navy} 38%, rgba(10,29,59,0.86) 50%, rgba(10,29,59,0.2) 68%, rgba(10,29,59,0) 82%)` }} />
-      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(0deg, ${navy} 0%, rgba(10,29,59,0) 22%)` }} />
-      <div style={{ position: "absolute", left: 44, top: 60, width: 330 }}>
-        <div style={{ fontSize: 13, color: "rgba(255,255,255,0.6)" }}>{p.kicker || "Portfolio analysis"}</div>
-        <div style={{ fontFamily: serif, fontSize: 34, lineHeight: 1.1, marginTop: 14 }}>{(() => { const tt = p.title || "A Beginner's Guide to Quantitative Portfolio Analysis (+ Free Analytics Tool)"; const mm = tt.match(/^(.*?)\s*(\([^)]*\))$/); return mm ? <>{mm[1]} <span style={{ whiteSpace: "nowrap" }}>{mm[2]}</span></> : tt; })()}</div>
-        <div style={{ fontSize: 14.5, lineHeight: 1.45, marginTop: 16, color: "rgba(255,255,255,0.72)" }}>{p.subtitle || "What the horse taught investors in 1908."}</div>
-      </div>
-      <div style={{ position: "absolute", left: 44, bottom: 28, display: "flex", alignItems: "center", gap: 10 }}>
-        {brand.showLogo && <span style={{ display: "inline-flex", width: 22, height: 22, alignItems: "center", justifyContent: "center" }}><span style={{ transform: "scale(0.72)", display: "inline-flex" }}><CrossAssetLogo variant="mark" color="light" /></span></span>}
-        <span style={{ fontSize: 12, fontWeight: 600 }}>{brand.tagline}</span>
-        {p.date && <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginLeft: 8 }}>{p.date}</span>}
-      </div>
-      {m && emp && <div style={{ position: "absolute", right: 22, bottom: 14, fontSize: 9.5, color: "rgba(255,255,255,0.45)" }}>Correlation of daily returns, {new Date(emp.from).getUTCFullYear()} to {new Date(emp.to).getUTCFullYear()}</div>}
+      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(90deg, ${navy} 0%, rgba(10,29,59,0.75) 22%, rgba(10,29,59,0) 52%)` }} />
+      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 72% 62%, rgba(10,29,59,0) 40%, rgba(10,29,59,0.55) 75%, ${navy} 100%)` }} />
     </div>
   );
 }
