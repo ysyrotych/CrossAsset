@@ -17,7 +17,7 @@ export const W = 728;
 /** Notes format: the feed shows images ~475px wide, so type is enlarged and plots made taller. */
 export const Format = createContext<{ k: number; tall: number }>({ k: 1, tall: 1 });
 export const C = {
-  navy: "#0c1b38", navy2: "#1d3a6e", blue: "#2f6fde", sky: "#8fb0ea", gold: "#c9962b", teal: "#2a9d8f", burgundy: "#8c2f39",
+  navy: "#0c1b38", navy2: "#1d3a6e", blue: "#2f6fde", sky: "#8fb0ea", gold: "#7a8699", teal: "#2a9d8f", burgundy: "#8c2f39",
   gray: "#b8bfcc", grid: "#e9ecf1", sub: "#5b6475", axis: "#8a93a3", paper: "#ffffff", tint: "#f5f7fa",
 };
 export const FONT = STYLES.crossasset.font;
@@ -131,7 +131,7 @@ function arc(cx: number, cy: number, r0: number, r1: number, a0: number, a1: num
   return `M${x0},${y0}A${r1},${r1} 0 ${L} 1 ${x1},${y1}L${x2},${y2}A${r0},${r0} 0 ${L} 0 ${x3},${y3}Z`;
 }
 const TECH_SHADES = ["#0c1b38", "#1d3a6e", "#2f6fde", "#6f9be8", "#a9c3f0"];
-const CROSS_COLORS = ["#0c1b38", "#2a9d8f", "#c9962b", "#8c2f39", "#7b8494", "#5b7db8", "#b07aa1"];
+const CROSS_COLORS = ["#0c1b38", "#2f6fde", "#8fb0ea", "#7a8699", "#2a9d8f", "#8c2f39", "#c3cbd8"];
 function Donut({ title, names, subs, colors }: { title: string; names: string[]; subs: string[]; colors: string[] }) {
   const n = names.length, cx = 160, cy = 132, gap = 0.025;
   return (
@@ -208,7 +208,7 @@ function Car({ ink = C.navy, fill = C.tint, paper = "#fff", w = 220 }: { ink?: s
       <path d="M22 80 L40 80 L48 62 L150 62 L170 70 L196 72 L198 84 L22 84 Z" fill={fill} />
       <path d="M70 62 L74 30 L132 30 L136 62" fill={paper} /><path d="M66 30 L140 30" strokeWidth={3} />
       <path d="M150 62 L162 44" /><circle cx={163} cy={42} r={5} />
-      <path d="M190 66 l10 -2" /><circle cx={203} cy={64} r={4} fill={C.gold} stroke={ink} />
+      <path d="M190 66 l10 -2" /><circle cx={203} cy={64} r={4} fill={paper} stroke={ink} />
       {[58, 168].map((cx) => <g key={cx}><circle cx={cx} cy={92} r={18} fill={paper} /><circle cx={cx} cy={92} r={4} />{[0, 45, 90, 135].map((a) => <line key={a} x1={cx + 17 * Math.cos(a * Math.PI / 180)} y1={92 + 17 * Math.sin(a * Math.PI / 180)} x2={cx - 17 * Math.cos(a * Math.PI / 180)} y2={92 - 17 * Math.sin(a * Math.PI / 180)} strokeWidth={1.2} />)}</g>)}
       <path d="M6 112 L214 112" stroke={ink} strokeOpacity={0.35} strokeWidth={1.5} />
     </svg>
@@ -245,7 +245,7 @@ function Fig3({ p, ...f }: FigProps) {
       <div style={{ display: "flex", gap: 18 }}>
         {cards.map(([art, name, pos, move, res]) => (
           <div key={name} style={{ flex: 1, border: `1px solid ${C.grid}`, borderRadius: 8, padding: "14px 14px 16px", position: "relative" }}>
-            <div style={{ position: "absolute", top: 10, right: 12, fontSize: 10, letterSpacing: "0.12em", color: C.gold, fontWeight: 700 }}>EST. 1908</div>
+            <div style={{ position: "absolute", top: 10, right: 12, fontSize: 10, letterSpacing: "0.12em", color: C.axis, fontWeight: 700 }}>EST. 1908</div>
             <div style={{ display: "grid", placeItems: "center" }}>{art}</div>
             <div style={{ textAlign: "center", fontSize: 13, fontWeight: 700, margin: "6px 0 12px", fontFamily: "Georgia, serif" }}>{name}</div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: C.sub }}>
@@ -694,7 +694,7 @@ function Fig17({ p, emp, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `${date(emp.from)} – ${date(emp.to)} · daily rebalanced equal weights · total return · risk-free: 3-month T-bill (avg ${pct(emp.rfMean)})`}
       source="Source: Yahoo Finance adjusted closes (dividends reinvested), FRED DTB3; CALC. VaR / ES: historical, daily, 95%." note={f.note}>
-      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 2 }}>Growth of {usd(cap)}</div>
+      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 14 }}>Growth of {usd(cap)}</div>
       <XY h={170} m={{ t: 8, r: 150, b: 22, l: 58 }} x={{ domain: [emp.from, emp.to], ticks: yrs, fmt: (x) => String(new Date(x).getUTCFullYear()) }} y={{ domain: [gmin, gmax], ticks: niceTicks(gmin, gmax, 4), fmt: (v) => usd(v * cap) }}>
         {(sx, sy) => {
           // end labels, nudged apart so they never overlap
@@ -796,7 +796,7 @@ function FormulaFig({ p, ...f }: FigProps) {
 // ── Cover & Note ───────────────────────────────────────────────────────────
 export const COVER_PHOTO = { src: "/substack/cover-horse.jpg", credit: "Photo: Wikimedia Commons (CC0)" };
 export function Cover({ p, brand, photo }: { p: Params; brand: Brand; emp: Empirical | null; photo?: string | null }) {
-  const navy = "#0b1730", amber = "#e2b04a";
+  const navy = "#0b1730", amber = "rgba(255,255,255,0.6)";
   const serif = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif";
   return (
     <div style={{ width: W, height: 410, background: navy, position: "relative", overflow: "hidden", fontFamily: FONT, color: "#fff" }}>
