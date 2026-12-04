@@ -6,7 +6,7 @@ import type { ChartConfig, CustomDataset } from "@/lib/graphs/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const dataKey = (c: ChartConfig) => JSON.stringify([c.series, c.derived, c.range, c.transform, c.currency, c.chartType, c.snapshotMetric]);
+const dataKey = (c: ChartConfig) => JSON.stringify([c.series, c.derived, c.range, c.start, c.transform, c.currency, c.chartType, c.snapshotMetric]);
 
 export async function POST(req: NextRequest) {
   try {

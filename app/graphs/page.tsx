@@ -254,7 +254,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   const rebuild = useCallback(async (patch: Partial<ChartConfig>) => {
     if (!built) return;
     const config = { ...built.config, ...patch, options: { ...built.config.options, ...(patch.options ?? {}) } };
-    const dataChanged = ["series", "derived", "range", "transform", "currency", "chartType", "snapshotMetric"].some((k) => k in patch);
+    const dataChanged = ["series", "derived", "range", "start", "transform", "currency", "chartType", "snapshotMetric"].some((k) => k in patch);
     if (dataChanged) config.annotations = [];
     setBusy("Updating chart…"); setErr("");
     try {
@@ -379,7 +379,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                       <span key={s.id} className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{s.label} · {s.source}</span>
                     ))}
                     {p.config.derived.map((d) => <span key={d.id} className="rounded bg-[#eef3fc] px-1.5 py-0.5 text-[10.5px] text-[#173a7a]">{d.label}</span>)}
-                    <span className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{p.config.range} · {TRANSFORMS.find((t) => t.id === p.config.transform)?.label}{p.config.currency === "USD" ? " · USD" : ""}</span>
+                    <span className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{p.config.start ? `Since ${p.config.start.slice(0, 4)}` : p.config.range} · {TRANSFORMS.find((t) => t.id === p.config.transform)?.label}{p.config.currency === "USD" ? " · USD" : ""}</span>
                   </div>
                   {p.warnings.length > 0 && <div className="mt-2 text-[11px] text-[#a16207]">{p.warnings[0]}</div>}
                 </button>
@@ -394,7 +394,8 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
             {/* Toolbar */}
             <div className={`${card} flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3`}>
               <button onClick={() => setStage("proposals")} className="text-[12.5px] text-[#2f6fde] hover:underline">← Proposals</button>
-              <Seg size="xs" value={cfg.range} options={RANGES.map((r) => ({ id: r, label: r }))} onChange={(range) => rebuild({ range })} />
+              <Seg size="xs" value={cfg.start ? ("" as Range) : cfg.range} options={RANGES.map((r) => ({ id: r, label: r }))} onChange={(range) => rebuild({ range, start: undefined })} />
+              {cfg.start && <span className="rounded-md bg-[#eef3fc] px-2 py-1 text-[11.5px] font-medium text-[#173a7a]">Since {cfg.start.slice(0, 7)}</span>}
               <select value={cfg.transform} onChange={(e) => rebuild({ transform: e.target.value as Transform })}
                 className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
                 {TRANSFORMS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}

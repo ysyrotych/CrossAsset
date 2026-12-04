@@ -55,6 +55,7 @@ const ChartZ = z.object({
   series: z.array(SeriesZ),
   derived: z.array(DerivedZ),
   range: z.enum(["6M", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"]),
+  start: z.string().describe("Custom start date YYYY-MM-DD when a specific year/date/event is named (e.g. 'since 2020' → 2020-01-01, 'since ChatGPT' → 2022-11-30); otherwise empty string"),
   transform: z.enum(["level", "rebase100", "pct_from_start", "yoy", "drawdown"]),
   currency: z.enum(["native", "USD"]),
   snapshotMetric: z.enum(["total_return", "cagr", "volatility", "max_drawdown", "latest"]),
@@ -122,7 +123,7 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
     .map((d, i) => ({ id: `d${i + 1}`, label: d.label, op: d.op, a: series[d.a].id, b: series[d.b].id, axis: d.axis }));
   return {
     config: {
-      title: out.title, chartType: out.chartType, series, derived, range: out.range, transform: out.transform,
+      title: out.title, chartType: out.chartType, series, derived, range: out.range, start: /^\d{4}-\d{2}-\d{2}$/.test(out.start) ? out.start : undefined, transform: out.transform,
       currency: out.currency, snapshotMetric: out.snapshotMetric,
       options: { recessions: out.recessions, endLabels: true, logScale: false, legend: "top", gridlines: true },
       annotations: [],
@@ -134,7 +135,7 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
 export function fromConfig(c: ChartConfig): ChartOut {
   const idx = new Map(c.series.map((s, i) => [s.id, i]));
   return {
-    title: c.title, chartType: c.chartType, range: c.range, transform: c.transform, currency: c.currency,
+    title: c.title, chartType: c.chartType, range: c.range, start: c.start ?? "", transform: c.transform, currency: c.currency,
     snapshotMetric: c.snapshotMetric ?? "total_return", recessions: c.options.recessions,
     series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden })),
     derived: c.derived.map((d) => ({ label: d.label, op: d.op, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
@@ -144,7 +145,7 @@ export function fromConfig(c: ChartConfig): ChartOut {
 // ── Analyst: headline + fact-cited commentary ────────────────────────────────
 
 const CommentaryZ = z.object({
-  headline: z.string().describe("Exhibit headline that states the takeaway in ≤ 12 words, sell-side style. No numbers that are not in the facts."),
+  headline: z.string().describe("Exhibit headline that states the takeaway in ≤ 12 words, sell-side style, sentence case (only first word and proper nouns capitalised). No numbers that are not in the facts."),
   bullets: z.array(z.object({
     text: z.string().describe("One sharp sentence a PM would underline. Use exact numbers from the facts."),
     facts: z.array(z.string()).describe("IDs of the facts this sentence relies on, e.g. ['F1','F3']"),
@@ -156,7 +157,7 @@ const CommentaryZ = z.object({
 export async function analyse(built: BuiltChart, idea: string) {
   const series = built.series.filter((s) => s.points.length).map((s) => `${s.label} [${s.unit}${s.currency ? `, ${s.currency}` : ""}${s.derived ? ", derived" : ""}]`).join("; ");
   const system = `You are a senior sell-side strategist writing the headline and commentary under one exhibit.
-Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses; never invent a number, date or cause you cannot support from the facts (you may name well-known events, e.g. "the 2022 rate shock", only as context for a dated move in the facts). 2–3 bullets. Annotations: at most 3, only for dates that appear in the facts (peaks, troughs, start). Tone: confident, specific, no hedging filler.`;
+Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses; never invent a number, date or cause you cannot support from the facts (you may name well-known events, e.g. "the 2022 rate shock", only as context for a dated move in the facts). 2–3 bullets. Annotations: at most 2, only for meaningful turning points that appear in the facts (a peak, trough or regime break inside the window) — never the start or end of the chart. Tone: confident, specific, no hedging filler.`;
   const user = `ANALYST'S IDEA: ${idea}\nCHART: ${built.config.chartType}; ${built.subtitle}\nSERIES: ${series}\nFACTS:\n${built.facts.map((f) => `${f.id}: ${f.text}`).join("\n")}`;
   const { data, usage } = await structured(WRITER_MODEL, system, user, CommentaryZ, "medium", 4000);
 
@@ -165,10 +166,11 @@ Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses
   const lo = ts[0] ?? 0, hi = ts.at(-1) ?? 0;
   const annotations = data.annotations.flatMap((a) => {
     const t = Date.parse(`${a.date}T00:00:00Z`);
-    if (!isFinite(t) || t < lo || t > hi) return [];
+    const edge = (hi - lo) * 0.04;
+    if (!isFinite(t) || t < lo + edge || t > hi - edge) return [];
     const near = ts.reduce((best, x) => (Math.abs(x - t) < Math.abs(best - t) ? x : best), lo);
     return [{ date: new Date(near).toISOString().slice(0, 10), label: a.label.slice(0, 32) }];
-  }).slice(0, 3);
+  }).slice(0, 2);
   const commentary: Commentary = {
     headline: data.headline,
     bullets: data.bullets.map((b) => ({ text: b.text, facts: b.facts.filter((f) => ids.has(f)) })).filter((b) => b.facts.length).slice(0, 3),
@@ -181,7 +183,7 @@ Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses
 // ── Refiner: chat message → new config ───────────────────────────────────────
 
 const RefineZ = z.object({
-  reply: z.string().describe("One sentence telling the user exactly what you changed"),
+  reply: z.string().describe("One short plain sentence (≤ 20 words) saying what changed, e.g. 'Added Nikkei 225 and DAX; window now starts Jan 2020.'"),
   chart: ChartZ,
   headline: z.string().describe("New headline if the user asked to retitle, otherwise empty string"),
 });

@@ -215,7 +215,7 @@ function correlation(a: Point[], b: Point[]): number | null {
 const FX_CODE = (ccy: string) => (ccy === "GBp" ? "GBPUSD=X" : `${ccy}USD=X`);
 
 export async function buildChart(config: ChartConfig, custom?: CustomDataset[]): Promise<BuiltChart> {
-  const start = rangeStart(config.range);
+  const start = config.start && isFinite(utc(config.start)) ? utc(config.start) : rangeStart(config.range);
   const warnings: string[] = [];
 
   // 1. Fetch every base series in parallel.
@@ -278,7 +278,7 @@ export async function buildChart(config: ChartConfig, custom?: CustomDataset[]):
   }
 
   for (const s of series) {
-    if (!s.points.length || config.range === "MAX") continue;
+    if (!s.points.length || (config.range === "MAX" && !config.start)) continue;
     const span = Date.now() - start;
     if (s.points[0].t - start > span * 0.15) warnings.push(`${s.label}: history only available from ${fmtDate(s.points[0].t)}${s.source === "FRED" && s.code.startsWith("BAML") ? " (ICE BofA data on FRED is limited to ~3 years)" : ""}.`);
   }
@@ -352,10 +352,15 @@ export async function buildChart(config: ChartConfig, custom?: CustomDataset[]):
         addFact(`${st.label}${ccy}: ${st.vol != null ? `annualised volatility ${st.vol.toFixed(1)}%` : ""}${st.vol != null && st.maxDrawdown != null ? ", " : ""}${st.maxDrawdown != null ? `max drawdown ${st.maxDrawdown.toFixed(1)}%` : ""}; peak ${num(st.high)} on ${fmtDate(utc(st.highDate))}.`);
     }
   }
-  const eq = stats.filter((st) => !isRate(preUnit.get(st.id)!));
+  const assetLike = (id: string) => { const u = preUnit.get(id)!; const v = visible.find((x) => x.id === id)!; return !isRate(u) && u !== "rate" && u !== "ratio" && !v.derived; };
+  const eq = stats.filter((st) => assetLike(st.id));
   if (eq.length >= 2) {
     const [a, b] = eq;
     addFact(`${a.label} ${a.change >= b.change ? "outperformed" : "underperformed"} ${b.label} by ${Math.abs(a.change - b.change).toFixed(1)} percentage points over the window (from common start ${fmtDate(commonStart)}).`);
+  }
+  const corrPair = eq.length >= 2 ? eq : stats.filter((st) => !isRate(preUnit.get(st.id)!));
+  if (corrPair.length >= 2) {
+    const [a, b] = corrPair;
     const c = correlation(levels.get(a.id)!, levels.get(b.id)!);
     if (c != null) addFact(`Correlation of ${freq === "D" ? "daily" : freq === "W" ? "weekly" : "monthly"} returns between ${a.label} and ${b.label}: ${c.toFixed(2)}.`);
   }

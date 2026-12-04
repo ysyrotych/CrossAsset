@@ -43,6 +43,7 @@ export interface ChartConfig {
   series: SeriesDef[];
   derived: DerivedDef[];
   range: Range;
+  start?: string;        // YYYY-MM-DD; overrides range when set
   transform: Transform;
   currency: "native" | "USD";
   snapshotMetric?: SnapshotMetric;
