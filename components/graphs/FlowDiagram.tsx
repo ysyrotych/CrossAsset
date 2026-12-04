@@ -9,15 +9,15 @@ const FONT = "var(--font-sans), 'Helvetica Neue', Arial, sans-serif";
 const NAVY = "#0c1b38";
 
 const NODE: Record<string, { bg: string; border: string; text: string; sub: string }> = {
-  core:     { bg: NAVY,      border: NAVY,      text: "#ffffff", sub: "rgba(255,255,255,0.72)" },
-  actor:    { bg: "#ffffff", border: "#0c1b38", text: NAVY,      sub: "#5b6474" },
-  asset:    { bg: "#eef3fc", border: "#2f6fde", text: "#173a7a", sub: "#4a5f86" },
-  metric:   { bg: "#eef8f3", border: "#147a4f", text: "#0f5537", sub: "#3d6b55" },
-  risk:     { bg: "#fdf0ef", border: "#c4433b", text: "#8d221c", sub: "#9c4a45" },
-  decision: { bg: "#fff7e6", border: "#c98a12", text: "#7a520a", sub: "#8a6a2c" },
+  core:     { bg: NAVY,      border: NAVY,      text: "#ffffff", sub: "rgba(255,255,255,0.7)" },
+  actor:    { bg: "#ffffff", border: "#d5dbe5", text: NAVY,      sub: "#6b7280" },
+  asset:    { bg: "#ffffff", border: "#d5dbe5", text: NAVY,      sub: "#6b7280" },
+  metric:   { bg: "#ffffff", border: "#d5dbe5", text: NAVY,      sub: "#6b7280" },
+  risk:     { bg: "#fff6f5", border: "#efc4c0", text: "#9b2c25", sub: "#a8605b" },
+  decision: { bg: "#fffaf0", border: "#ecd3a3", text: "#7a520a", sub: "#8a6a2c" },
 };
 const EDGE: Record<string, { stroke: string; dash?: string }> = {
-  flow: { stroke: "#64748b" }, money: { stroke: "#147a4f" }, risk: { stroke: "#c4433b", dash: "6 4" }, control: { stroke: "#7b5ea7", dash: "2 4" },
+  flow: { stroke: "#7c8798" }, money: { stroke: "#2f6fde" }, risk: { stroke: "#c4433b", dash: "5 4" }, control: { stroke: "#8b7bb0", dash: "2 4" },
 };
 
 function Frame({ spec, branding, children }: { spec: FlowSpec; branding: Branding; children: React.ReactNode }) {
@@ -56,30 +56,33 @@ function wrap(text: string, max: number): string[] {
 
 function Graph({ spec }: { spec: FlowSpec }) {
   const lay = useMemo(() => layoutFlow(spec), [spec]);
-  const tb = spec.orientation === "TB";
-  const routes = useMemo(() => routeEdges(lay, spec.edges, tb), [lay, spec.edges, tb]);
+  const routes = useMemo(() => routeEdges(lay, spec.edges), [lay, spec.edges]);
+  const ACCENT: Record<string, string> = { asset: "#2f6fde", metric: "#147a4f", risk: "#c4433b", decision: "#c98a12" };
   const kinds = [...new Set(spec.edges.map((e) => e.kind))];
   return (
     <>
-      <svg viewBox={`-8 -10 ${lay.width + 16} ${lay.height + 20}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <svg viewBox={`-12 -12 ${lay.width + 24} ${lay.height + 24}`} style={{ width: "100%", maxWidth: Math.max(560, lay.width * 1.05), height: "auto", display: "block", margin: "0 auto" }}>
         <defs>
+          <filter id="nodeShadow" x="-10%" y="-10%" width="120%" height="140%">
+            <feDropShadow dx="0" dy="1" stdDeviation="1.6" floodColor="#0c1b38" floodOpacity="0.08" />
+          </filter>
           {Object.entries(EDGE).map(([k, v]) => (
-            <marker key={k} id={`arr-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill={v.stroke} />
+            <marker key={k} id={`arr-${k}`} viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L10,5 L0,9 z" fill={v.stroke} />
             </marker>
           ))}
         </defs>
         {lay.lanes.map((l, i) => (
-          <g key={l.name}>
-            <rect x={4} y={l.y} width={lay.width - 8} height={l.h} rx={8} fill={i % 2 ? "#fafbfc" : "#f4f6f9"} />
-            <text x={16} y={l.y + 17} fontSize={10.5} fontWeight={700} fill="#8a94a6" letterSpacing="0.08em" fontFamily={FONT}>{l.name.toUpperCase()}</text>
+          <g key={`${l.name}${i}`}>
+            <rect x={l.x} y={l.y} width={l.w} height={l.h} rx={12} fill="#f5f7fa" stroke="#eceff4" />
+            <text x={l.x + 14} y={l.y + 18} fontSize={9.5} fontWeight={700} fill="#94a0b4" letterSpacing="0.1em" fontFamily={FONT}>{l.name.toUpperCase()}</text>
           </g>
         ))}
         {spec.edges.map((e, i) => {
           const r = routes[i];
           if (!r) return null;
           const st = EDGE[e.kind] ?? EDGE.flow;
-          return <path key={i} d={r.d} fill="none" stroke={st.stroke} strokeWidth={1.6} strokeOpacity={0.9} strokeDasharray={st.dash} markerEnd={`url(#arr-${e.kind in EDGE ? e.kind : "flow"})`} />;
+          return <path key={i} d={r.d} fill="none" stroke={st.stroke} strokeWidth={1.5} strokeLinejoin="round" strokeDasharray={st.dash} markerEnd={`url(#arr-${e.kind in EDGE ? e.kind : "flow"})`} />;
         })}
         {lay.nodes.map((n) => {
           const c = NODE[n.kind] ?? NODE.actor;
@@ -87,9 +90,10 @@ function Graph({ spec }: { spec: FlowSpec }) {
           const cy = n.y + (n.sub ? 22 : n.h / 2 + 4) - (lines.length - 1) * 6;
           return (
             <g key={n.id}>
-              <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={n.kind === "decision" ? 14 : 6} fill={c.bg} stroke={c.border} strokeWidth={n.kind === "core" ? 0 : 1.4} />
+              <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={n.kind === "decision" ? 16 : 9} fill={c.bg} stroke={c.border} strokeWidth={n.kind === "core" ? 0 : 1} filter="url(#nodeShadow)" />
+              {ACCENT[n.kind] && <rect x={n.x} y={n.y + 8} width={3} height={n.h - 16} rx={1.5} fill={ACCENT[n.kind]} />}
               {lines.map((ln, i) => (
-                <text key={i} x={n.x + n.w / 2} y={cy + i * 13} textAnchor="middle" fontSize={12} fontWeight={700} fill={c.text} fontFamily={FONT}>{ln}</text>
+                <text key={i} x={n.x + n.w / 2} y={cy + i * 13} textAnchor="middle" fontSize={12} fontWeight={650} fill={c.text} fontFamily={FONT}>{ln}</text>
               ))}
               {n.sub && <text x={n.x + n.w / 2} y={n.y + n.h - 12} textAnchor="middle" fontSize={10.5} fill={c.sub} fontFamily={FONT}>{n.sub.length > 30 ? n.sub.slice(0, 29) + "…" : n.sub}</text>}
             </g>
@@ -101,8 +105,8 @@ function Graph({ spec }: { spec: FlowSpec }) {
           const st = EDGE[e.kind] ?? EDGE.flow;
           return (
             <g key={`l${i}`}>
-              <rect x={l.x - l.w / 2} y={l.y - 9} width={l.w} height={18} rx={9} fill="#fff" stroke={st.stroke} strokeOpacity={0.35} />
-              <text x={l.x} y={l.y + 3.5} fontSize={10} textAnchor="middle" fill={st.stroke} fontWeight={600} fontFamily={FONT}>{e.label}</text>
+              <rect x={l.x - l.w / 2} y={l.y - 9} width={l.w} height={18} rx={4} fill="#fff" stroke={st.stroke} strokeOpacity={0.28} />
+              <text x={l.x} y={l.y + 3.5} fontSize={10} textAnchor="middle" fill={e.kind === "flow" ? "#4b5563" : st.stroke} fontWeight={600} fontFamily={FONT}>{e.label}</text>
             </g>
           );
         })}

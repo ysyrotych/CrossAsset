@@ -1,16 +1,21 @@
-// Deterministic layered layout for logic maps (the LLM only supplies structure, never coordinates).
+// Deterministic layout + orthogonal routing for logic maps (the LLM only supplies structure, never coordinates).
+//
+// Business models use a hub layout like a sell-side primer exhibit: the company in the centre column,
+// suppliers left, customers right, operations/partners on top, capital providers underneath.
+// Value chains / processes use left→right swimlanes; scenario trees go top→down.
+// All connectors are orthogonal (rounded elbows), avoid boxes, never sit on top of each other,
+// and carry their label as a pill on the line.
 
 import type { FlowEdge, FlowNode, FlowSpec } from "./types";
 
 export interface Placed extends FlowNode { x: number; y: number; w: number; h: number; rank: number }
-export interface Lane { name: string; y: number; h: number }
+export interface Lane { name: string; x: number; y: number; w: number; h: number }
 export interface Layout { nodes: Placed[]; lanes: Lane[]; width: number; height: number }
 
-const W = 172, H_SUB = 60, H = 46, COL_GAP = 120, ROW_GAP = 18, LANE_PAD = 16, LANE_LABEL = 26;
+const W = 176, H_SUB = 62, H = 48, LANE_PAD = 16, LANE_LABEL = 28;
 
 function ranks(nodes: FlowNode[], edges: FlowEdge[]): Map<string, number> {
   const out = new Map<string, string[]>(nodes.map((n) => [n.id, []]));
-  // Drop back edges (cycles) for ranking only.
   const state = new Map<string, 0 | 1 | 2>();
   const keep: FlowEdge[] = [];
   const visit = (id: string) => {
@@ -42,54 +47,175 @@ function ranks(nodes: FlowNode[], edges: FlowEdge[]): Map<string, number> {
   return r;
 }
 
+const hOf = (n: FlowNode) => (n.sub ? H_SUB : H);
+
 export function layoutFlow(spec: FlowSpec): Layout {
+  const valid = new Set(spec.nodes.map((n) => n.id));
+  const spec2 = { ...spec, edges: spec.edges.filter((e) => valid.has(e.from) && valid.has(e.to) && e.from !== e.to) };
+  if (spec.orientation === "TB") return treeLayout(spec2);
+  const core = coreNode(spec2);
+  if (core && (spec.kind === "business_model" || degree(spec2, core.id) >= Math.max(3, spec2.edges.length * 0.35))) return hubLayout(spec2, core);
+  return laneLayout(spec2);
+}
+
+const degree = (spec: FlowSpec, id: string) => spec.edges.filter((e) => e.from === id || e.to === id).length;
+function coreNode(spec: FlowSpec): FlowNode | undefined {
+  return spec.nodes.find((n) => n.kind === "core") ?? [...spec.nodes].sort((a, b) => degree(spec, b.id) - degree(spec, a.id))[0];
+}
+
+// ── Top→down tree ────────────────────────────────────────────────────────────
+function treeLayout(spec: FlowSpec): Layout {
   const { nodes, edges } = spec;
   const r = ranks(nodes, edges);
-  const h = (n: FlowNode) => (n.sub ? H_SUB : H);
-
-  if (spec.orientation === "TB") {
-    const byRank = new Map<number, FlowNode[]>();
-    nodes.forEach((n) => byRank.set(r.get(n.id)!, [...(byRank.get(r.get(n.id)!) ?? []), n]));
-    const maxRank = Math.max(0, ...byRank.keys());
-    const order = new Map<string, number>();
-    for (let k = 0; k <= maxRank; k++) {          // barycenter ordering, one sweep is enough for small trees
-      const row = byRank.get(k) ?? [];
-      row.sort((a, b) => bary(a) - bary(b));
-      row.forEach((n, i) => order.set(n.id, i));
-    }
-    function bary(n: FlowNode) {
-      const parents = edges.filter((e) => e.to === n.id).map((e) => order.get(e.from)).filter((x): x is number => x != null);
-      return parents.length ? parents.reduce((a, b) => a + b, 0) / parents.length : 0;
-    }
-    const widest = Math.max(...[...byRank.values()].map((row) => row.length));
-    const width = widest * (W + 28) + 40;
-    const placed: Placed[] = [];
-    for (let k = 0; k <= maxRank; k++) {
-      const row = byRank.get(k) ?? [];
-      const rowW = row.length * (W + 28) - 28;
-      row.forEach((n, i) => placed.push({ ...n, rank: k, w: W, h: h(n), x: (width - rowW) / 2 + i * (W + 28), y: 20 + k * (H_SUB + 64) }));
-    }
-    return { nodes: placed, lanes: [], width, height: 40 + (maxRank + 1) * (H_SUB + 64) };
+  const byRank = new Map<number, FlowNode[]>();
+  nodes.forEach((n) => byRank.set(r.get(n.id)!, [...(byRank.get(r.get(n.id)!) ?? []), n]));
+  const maxRank = Math.max(0, ...byRank.keys());
+  const order = new Map<string, number>();
+  const bary = (n: FlowNode) => {
+    const parents = edges.filter((e) => e.to === n.id).map((e) => order.get(e.from)).filter((x): x is number => x != null);
+    return parents.length ? parents.reduce((a, b) => a + b, 0) / parents.length : 0;
+  };
+  for (let k = 0; k <= maxRank; k++) {
+    const row = byRank.get(k) ?? [];
+    row.sort((a, b) => bary(a) - bary(b));
+    row.forEach((n, i) => order.set(n.id, i));
   }
+  const GX = 36, GY = 84;
+  const widest = Math.max(...[...byRank.values()].map((row) => row.length));
+  const width = widest * (W + GX) - GX + 32;
+  const placed: Placed[] = [];
+  for (let k = 0; k <= maxRank; k++) {
+    const row = byRank.get(k) ?? [];
+    const rowW = row.length * (W + GX) - GX;
+    row.forEach((n, i) => placed.push({ ...n, rank: k, w: W, h: hOf(n), x: (width - rowW) / 2 + i * (W + GX), y: 12 + k * (H_SUB + GY) }));
+  }
+  return { nodes: placed, lanes: [], width, height: 24 + (maxRank + 1) * (H_SUB + GY) - GY };
+}
 
-  // Left→right with swimlanes. Columns are compressed per lane so wide flows stay readable:
-  // each lane gets as many columns as it has boxes, ordered by flow rank.
+// ── Hub (business model) ─────────────────────────────────────────────────────
+type Region = "left" | "right" | "top" | "bottom" | "center";
+const REGION_RX: [Region, RegExp][] = [
+  ["right", /custom|client|consumer|demand|end.?market|user|buyer|retail|distribut|channel|patient|advertis/i],
+  ["left", /supplier|supply|input|vendor|raw|upstream|cost|manufactur|component|commodit/i],
+  ["bottom", /financ|capital|investor|shareholder|lender|debt|equity|owner|fund/i],
+  ["top", /operat|product|partner|regulat|technolog|platform|infra|r&d|brand|government/i],
+];
+
+function hubLayout(spec: FlowSpec, core: FlowNode): Layout {
+  const laneOf = (n: FlowNode) => n.lane?.trim() || "Main";
+  const laneNames = [...new Set(spec.nodes.map(laneOf))];
+  const coreLane = laneOf(core);
+  const region = new Map<string, Region>([[coreLane, "center"]]);
+  const count: Record<Region, number> = { left: 0, right: 0, top: 0, bottom: 0, center: 0 };
+  const size = (l: string) => spec.nodes.filter((n) => laneOf(n) === l).length;
+  for (const l of laneNames) if (l !== coreLane) {
+    const hit = REGION_RX.find(([reg, rx]) => rx.test(l) && count[reg] === 0) ?? REGION_RX.find(([, rx]) => rx.test(l));
+    if (hit) { region.set(l, hit[0]); count[hit[0]] += size(l); }
+  }
+  for (const l of laneNames) if (!region.has(l)) {
+    const reg = (["right", "left", "bottom", "top"] as Region[]).sort((a, b) => count[a] - count[b])[0];
+    region.set(l, reg); count[reg] += size(l);
+  }
+  const lanesIn = (reg: Region) => laneNames.filter((l) => region.get(l) === reg);
+  const nodesIn = (l: string) => spec.nodes.filter((n) => laneOf(n) === l);
+  const regionOfNode = new Map(spec.nodes.map((n) => [n.id, region.get(laneOf(n))!]));
+  const nbrs = (id: string) => spec.edges.flatMap((e) => (e.from === id ? [e.to] : e.to === id ? [e.from] : []));
+
+  // Centre column: core in the middle; nodes tied to the top region above it, to the bottom region below it.
+  const centre = nodesIn(coreLane).filter((n) => n.id !== core.id);
+  const pull = (n: FlowNode) => nbrs(n.id).reduce((s, m) => s + (regionOfNode.get(m) === "top" ? -1 : regionOfNode.get(m) === "bottom" ? 1 : 0), 0);
+  centre.sort((a, b) => pull(a) - pull(b));
+  const above = centre.filter((n) => pull(n) < 0), below = centre.filter((n) => pull(n) > 0);
+  for (const n of centre.filter((m) => pull(m) === 0)) (above.length <= below.length ? above : below).push(n);
+  const centreOrder = [...above, core, ...below];
+
+  const GAP_X = 150, GAP_Y = 86, STACK = 22, CSTACK = 58, ROWGAP = 40;
+  const colW = W + LANE_PAD * 2;
+  const linked = (a: FlowNode, b: FlowNode) => spec.edges.some((e) => (e.from === a.id && e.to === b.id) || (e.from === b.id && e.to === a.id));
+  const gapAfter = (ns: FlowNode[], i: number, gap: number) => (i < ns.length - 1 && linked(ns[i], ns[i + 1]) ? CSTACK : gap);
+  const stackH = (ns: FlowNode[], gap = STACK) => ns.reduce((s, n, i) => s + hOf(n) + (i < ns.length - 1 ? gapAfter(ns, i, gap) : 0), 0);
+  const vRegionH = (reg: Region) => {
+    const ls = reg === "center" ? [coreLane] : lanesIn(reg);
+    return ls.reduce((s, l) => s + LANE_LABEL + LANE_PAD + (reg === "center" ? stackH(centreOrder, CSTACK) : stackH(nodesIn(l))), 0) + Math.max(0, ls.length - 1) * 18;
+  };
+  const midH = Math.max(vRegionH("left"), vRegionH("center"), vRegionH("right"));
+  const hasL = lanesIn("left").length > 0, hasR = lanesIn("right").length > 0;
+  const cols: Region[] = [...(hasL ? ["left" as Region] : []), "center", ...(hasR ? ["right" as Region] : [])];
+  const midW = cols.length * colW + (cols.length - 1) * GAP_X;
+  const rowW = (reg: Region) => lanesIn(reg).reduce((s, l) => s + LANE_PAD * 2 + nodesIn(l).length * (W + ROWGAP) - ROWGAP, 0) + Math.max(0, lanesIn(reg).length - 1) * 24;
+  const width = Math.max(midW, rowW("top"), rowW("bottom"));
+  const rowH = (reg: Region) => (lanesIn(reg).length ? LANE_LABEL + LANE_PAD + Math.max(...lanesIn(reg).flatMap((l) => nodesIn(l).map(hOf))) : 0);
+  const topH = rowH("top"), botH = rowH("bottom");
+
+  const placed: Placed[] = [];
+  const lanes: Lane[] = [];
+  const pos = new Map<string, Placed>();
+  const put = (n: FlowNode, x: number, y: number, rank: number) => { const p = { ...n, x, y, w: W, h: hOf(n), rank }; placed.push(p); pos.set(n.id, p); };
+
+  const midY = topH ? topH + GAP_Y : 0;
+  const colX = (reg: Region) => (width - midW) / 2 + cols.indexOf(reg) * (colW + GAP_X);
+  // centre
+  {
+    const x = colX("center"), h = vRegionH("center"), y0 = midY + (midH - h) / 2;
+    lanes.push({ name: coreLane, x, y: y0, w: colW, h });
+    let y = y0 + LANE_LABEL;
+    centreOrder.forEach((n) => { put(n, x + LANE_PAD, y, 1); y += hOf(n) + CSTACK; });
+  }
+  const meanY = (n: FlowNode) => { const ys = nbrs(n.id).map((m) => pos.get(m)).filter(Boolean).map((p) => p!.y + p!.h / 2); return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : midY + midH / 2; };
+  const meanX = (n: FlowNode) => { const xs = nbrs(n.id).map((m) => pos.get(m)).filter(Boolean).map((p) => p!.x + p!.w / 2); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : width / 2; };
+  for (const reg of ["left", "right"] as Region[]) {
+    if (!lanesIn(reg).length) continue;
+    const x = colX(reg), h = vRegionH(reg);
+    let y = midY + (midH - h) / 2;
+    for (const l of lanesIn(reg)) {
+      const ns = nodesIn(l).sort((a, b) => meanY(a) - meanY(b));
+      const lh = LANE_LABEL + LANE_PAD + stackH(ns);
+      lanes.push({ name: l, x, y, w: colW, h: lh });
+      let yy = y + LANE_LABEL;
+      ns.forEach((n, i) => { put(n, x + LANE_PAD, yy, reg === "left" ? 0 : 2); yy += hOf(n) + gapAfter(ns, i, STACK); });
+      y += lh + 18;
+    }
+  }
+  for (const reg of ["top", "bottom"] as Region[]) {
+    if (!lanesIn(reg).length) continue;
+    const y = reg === "top" ? 0 : midY + midH + GAP_Y;
+    const rh = rowH(reg);
+    let x = (width - rowW(reg)) / 2;
+    const ls = [...lanesIn(reg)].sort((a, b) => nodesIn(a).reduce((s, n) => s + meanX(n), 0) / nodesIn(a).length - nodesIn(b).reduce((s, n) => s + meanX(n), 0) / nodesIn(b).length);
+    for (const l of ls) {
+      const ns = nodesIn(l).sort((a, b) => meanX(a) - meanX(b));
+      const lw = LANE_PAD * 2 + ns.length * (W + ROWGAP) - ROWGAP;
+      lanes.push({ name: l, x, y, w: lw, h: rh });
+      ns.forEach((n, i) => put(n, x + LANE_PAD + i * (W + ROWGAP), y + LANE_LABEL, reg === "top" ? -1 : 3));
+      x += lw + 24;
+    }
+  }
+  const height = midY + midH + (botH ? GAP_Y + botH : 0);
+  return { nodes: placed, lanes, width, height };
+}
+
+// ── Left→right swimlanes (value chains, processes) ───────────────────────────
+function laneLayout(spec: FlowSpec): Layout {
+  const { nodes, edges } = spec;
+  const r = ranks(nodes, edges);
+  const COL_GAP = 120, ROW_GAP = 18;
   const laneNames = [...new Set(nodes.map((n) => n.lane || "Main"))];
   const maxRank = Math.max(0, ...r.values());
   const laneNodes = laneNames.map((name) => nodes.filter((n) => (n.lane || "Main") === name).sort((x, y) => r.get(x.id)! - r.get(y.id)!));
-  const cols = Math.max(2, Math.min(5, Math.max(...laneNodes.map((l) => l.length))));
+  const cols = Math.max(2, Math.min(5, Math.max(maxRank + 1, ...laneNodes.map((l) => l.length))));
   const colOf = new Map<string, number>();
   for (const list of laneNodes) {
     let prev = -1;
     list.forEach((n, i) => {
       const want = Math.round((r.get(n.id)! / (maxRank || 1)) * (cols - 1));
-      const room = cols - (list.length - i);           // leave space for the rest
+      const room = cols - (list.length - i);
       const c = Math.max(prev + 1, Math.min(want, room));
       colOf.set(n.id, Math.min(c, cols - 1)); prev = c;
     });
   }
   const lanes: Lane[] = [];
   const placed: Placed[] = [];
+  const width = 32 + cols * (W + COL_GAP) - COL_GAP;
   let y = 0;
   laneNames.forEach((name, li) => {
     let laneH = 0;
@@ -97,90 +223,186 @@ export function layoutFlow(spec: FlowSpec): Layout {
     for (const n of laneNodes[li]) {
       const c = colOf.get(n.id)!;
       const yy = stack.get(c) ?? 0;
-      placed.push({ ...n, rank: c, w: W, h: h(n), x: 24 + c * (W + COL_GAP), y: y + LANE_LABEL + yy });
-      stack.set(c, yy + h(n) + ROW_GAP);
-      laneH = Math.max(laneH, yy + h(n));
+      placed.push({ ...n, rank: c, w: W, h: hOf(n), x: 16 + c * (W + COL_GAP), y: y + LANE_LABEL + yy });
+      stack.set(c, yy + hOf(n) + ROW_GAP);
+      laneH = Math.max(laneH, yy + hOf(n));
     }
-    lanes.push({ name, y, h: laneH + LANE_LABEL + LANE_PAD });
-    y += laneH + LANE_LABEL + LANE_PAD + 14;
+    lanes.push({ name, x: 0, y, w: width, h: laneH + LANE_LABEL + LANE_PAD });
+    y += laneH + LANE_LABEL + LANE_PAD + 36;
   });
-  return { nodes: placed, lanes: laneNames.length > 1 ? lanes : [], width: 48 + cols * (W + COL_GAP) - COL_GAP, height: y };
+  return { nodes: placed, lanes: laneNames.length > 1 ? lanes : [], width, height: y - 36 };
 }
 
+// ── Orthogonal router ────────────────────────────────────────────────────────
 type P = [number, number];
-export interface Routed { d: string; bez: [P, P, P, P]; label?: { x: number; y: number; w: number } }
+type Side = "l" | "r" | "t" | "b";
+interface Rect { x: number; y: number; w: number; h: number }
+export interface Routed { d: string; pts: P[]; label?: { x: number; y: number; w: number } }
 
-const bezAt = ([p0, p1, p2, p3]: [P, P, P, P], t: number): P => {
-  const u = 1 - t;
-  return [u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
-          u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]];
+interface Plan { kind: "hvh" | "vhv" | "hv" | "vh" | "vside" | "sidev"; s0: Side; s1: Side; off: number }
+
+const anchor = (n: Placed, s: Side, f = 0.5): P =>
+  s === "l" ? [n.x, n.y + n.h * f] : s === "r" ? [n.x + n.w, n.y + n.h * f] : s === "t" ? [n.x + n.w * f, n.y] : [n.x + n.w * f, n.y + n.h];
+
+function pointsFor(a: Placed, b: Placed, p: Plan, fa = 0.5, fb = 0.5): P[] {
+  const p0 = anchor(a, p.s0, fa), p3 = anchor(b, p.s1, fb);
+  if (p.kind === "hvh") {
+    if (Math.abs(p0[1] - p3[1]) < 1.5) return [p0, [p3[0], p0[1]]];
+    const mx = (p0[0] + p3[0]) / 2 + p.off;
+    return [p0, [mx, p0[1]], [mx, p3[1]], p3];
+  }
+  if (p.kind === "vhv") {
+    if (Math.abs(p0[0] - p3[0]) < 1.5) return [p0, [p0[0], p3[1]]];
+    const my = (p0[1] + p3[1]) / 2 + p.off;
+    return [p0, [p0[0], my], [p3[0], my], p3];
+  }
+  if (p.kind === "hv") return [p0, [p3[0], p0[1]], p3];
+  if (p.kind === "vside") { // leave a vertically, run down a side channel, enter b from the side
+    const my = p0[1] + (p.s0 === "b" ? 24 : -24), cx = p.s1 === "l" ? b.x - 26 - p.off : b.x + b.w + 26 + p.off;
+    return [p0, [p0[0], my], [cx, my], [cx, p3[1]], p3];
+  }
+  if (p.kind === "sidev") { // leave a from the side, run along a channel, enter b vertically
+    const my = p3[1] + (p.s1 === "t" ? -24 : 24), cx = p.s0 === "l" ? a.x - 26 - p.off : a.x + a.w + 26 + p.off;
+    return [p0, [cx, p0[1]], [cx, my], [p3[0], my], p3];
+  }
+  return [p0, [p0[0], p3[1]], p3];
+}
+
+function plansFor(a: Placed, b: Placed): Plan[] {
+  const out: Plan[] = [];
+  const offs = [0, -16, 16, -32, 32, -52, 52];
+  const hSep = b.x >= a.x + a.w + 8 || b.x + b.w <= a.x - 8;
+  const vSep = b.y >= a.y + a.h + 8 || b.y + b.h <= a.y - 8;
+  const right = b.x + b.w / 2 > a.x + a.w / 2, down = b.y + b.h / 2 > a.y + a.h / 2;
+  if (hSep) for (const off of offs) out.push({ kind: "hvh", s0: right ? "r" : "l", s1: right ? "l" : "r", off });
+  if (vSep) for (const off of offs) out.push({ kind: "vhv", s0: down ? "b" : "t", s1: down ? "t" : "b", off });
+  if (hSep && vSep) {
+    out.push({ kind: "hv", s0: right ? "r" : "l", s1: down ? "t" : "b", off: 0 });
+    out.push({ kind: "vh", s0: down ? "b" : "t", s1: right ? "l" : "r", off: 0 });
+  }
+  if (vSep) for (const off of [0, 14, 28]) for (const s1 of ["l", "r"] as Side[]) {
+    out.push({ kind: "vside", s0: down ? "b" : "t", s1, off });
+    out.push({ kind: "sidev", s0: s1, s1: down ? "t" : "b", off });
+  }
+  if (!hSep && !vSep) out.push({ kind: "hvh", s0: "r", s1: "r", off: 40 }); // overlapping boxes: loop out to the right
+  if (!out.length) out.push({ kind: "hvh", s0: right ? "r" : "l", s1: right ? "l" : "r", off: 0 });
+  return out;
+}
+
+const segHitsRect = (p: P, q: P, r: Rect) => {
+  const x0 = Math.min(p[0], q[0]), x1 = Math.max(p[0], q[0]), y0 = Math.min(p[1], q[1]), y1 = Math.max(p[1], q[1]);
+  return x1 > r.x && x0 < r.x + r.w && y1 > r.y && y0 < r.y + r.h;
+};
+const collinearOverlap = (p: P, q: P, u: P, v: P) => {
+  const ph = Math.abs(p[1] - q[1]) < 0.5, uh = Math.abs(u[1] - v[1]) < 0.5;
+  if (ph && uh && Math.abs(p[1] - u[1]) < 7) return Math.max(0, Math.min(Math.max(p[0], q[0]), Math.max(u[0], v[0])) - Math.max(Math.min(p[0], q[0]), Math.min(u[0], v[0])));
+  const pv = Math.abs(p[0] - q[0]) < 0.5, uv = Math.abs(u[0] - v[0]) < 0.5;
+  if (pv && uv && Math.abs(p[0] - u[0]) < 7) return Math.max(0, Math.min(Math.max(p[1], q[1]), Math.max(u[1], v[1])) - Math.max(Math.min(p[1], q[1]), Math.min(u[1], v[1])));
+  return 0;
+};
+const crosses = (p: P, q: P, u: P, v: P) => {
+  const ph = Math.abs(p[1] - q[1]) < 0.5, uh = Math.abs(u[1] - v[1]) < 0.5;
+  if (ph === uh) return false;
+  const [h0, h1, v0, v1] = ph ? [p, q, u, v] : [u, v, p, q];
+  const x = v0[0], y = h0[1];
+  return x > Math.min(h0[0], h1[0]) + 2 && x < Math.max(h0[0], h1[0]) - 2 && y > Math.min(v0[1], v1[1]) + 2 && y < Math.max(v0[1], v1[1]) - 2;
 };
 
-// Routes all edges: spreads connection ports along each box side (so parallel edges don't stack),
-// then places labels along each curve where they don't collide with boxes or earlier labels.
-export function routeEdges(lay: Layout, edges: FlowEdge[], tb: boolean): (Routed | null)[] {
+function rounded(pts: P[], r = 10): string {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    const rr = Math.min(r, l1 / 2, l2 / 2);
+    const p1: P = [b[0] - ((b[0] - a[0]) / (l1 || 1)) * rr, b[1] - ((b[1] - a[1]) / (l1 || 1)) * rr];
+    const p2: P = [b[0] + ((c[0] - b[0]) / (l2 || 1)) * rr, b[1] + ((c[1] - b[1]) / (l2 || 1)) * rr];
+    d += ` L${p1[0]},${p1[1]} Q${b[0]},${b[1]} ${p2[0]},${p2[1]}`;
+  }
+  const z = pts.at(-1)!;
+  return `${d} L${z[0]},${z[1]}`;
+}
+
+export function routeEdges(lay: Layout, edges: FlowEdge[]): (Routed | null)[] {
   const byId = new Map(lay.nodes.map((n) => [n.id, n]));
-  const side = (a: Placed, b: Placed): "fwd" | "same" | "back" => (tb ? "fwd" : b.rank > a.rank ? "fwd" : b.rank === a.rank ? "same" : "back");
-  const outs = new Map<string, number[]>(), ins = new Map<string, number[]>();
-  edges.forEach((e, i) => {
-    const a = byId.get(e.from), b = byId.get(e.to);
-    if (!a || !b || side(a, b) !== "fwd") return;
-    outs.set(a.id, [...(outs.get(a.id) ?? []), i]);
-    ins.set(b.id, [...(ins.get(b.id) ?? []), i]);
-  });
-  const port = new Map<string, number>(); // `${i}:out|in` → offset along side (fraction 0..1)
-  const assign = (m: Map<string, number[]>, key: "out" | "in") => {
-    for (const [id, list] of m) {
-      const other = (i: number) => byId.get(key === "out" ? edges[i].to : edges[i].from)!;
-      list.sort((x, y) => (tb ? other(x).x - other(y).x : other(x).y - other(y).y));
-      list.forEach((i, k) => port.set(`${i}:${key}`, (k + 1) / (list.length + 1)));
-      void id;
+  const boxes = lay.nodes.map((n) => ({ id: n.id, r: { x: n.x - 6, y: n.y - 6, w: n.w + 12, h: n.h + 12 } }));
+  const segsOf = (pts: P[]) => pts.slice(1).map((q, i) => [pts[i], q] as [P, P]);
+
+  // Pass 1: choose a route shape per edge (shortest edges first so they get the clean paths).
+  const order = edges.map((e, i) => i).filter((i) => byId.has(edges[i].from) && byId.has(edges[i].to) && edges[i].from !== edges[i].to);
+  const dist = (i: number) => { const a = byId.get(edges[i].from)!, b = byId.get(edges[i].to)!; return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); };
+  order.sort((x, y) => dist(x) - dist(y));
+  const plan = new Map<number, Plan>();
+  const routed: P[][] = [];
+  const cost = (pts: P[], a: string, b: string) => {
+    let c = 0;
+    for (const [p, q] of segsOf(pts)) {
+      for (const bx of boxes) if (bx.id !== a && bx.id !== b && segHitsRect(p, q, bx.r)) c += 1000;
+      for (const other of routed) for (const [u, v] of segsOf(other)) { c += collinearOverlap(p, q, u, v) * 8; if (crosses(p, q, u, v)) c += 40; }
+      c += Math.hypot(q[0] - p[0], q[1] - p[1]) / 12;
     }
+    return c + (pts.length - 2) * 14;
   };
-  assign(outs, "out"); assign(ins, "in");
-
-  const boxes = lay.nodes.map((n) => ({ x: n.x - 4, y: n.y - 4, w: n.w + 8, h: n.h + 8 }));
-  const placed: { x: number; y: number; w: number; h: number }[] = [];
-  const overlap = (r: { x: number; y: number; w: number; h: number }) =>
-    [...boxes, ...placed].reduce((acc, b) => acc + Math.max(0, Math.min(r.x + r.w, b.x + b.w) - Math.max(r.x, b.x)) * Math.max(0, Math.min(r.y + r.h, b.y + b.h) - Math.max(r.y, b.y)), 0);
-
-  return edges.map((e, i) => {
-    const a = byId.get(e.from), b = byId.get(e.to);
-    if (!a || !b || a === b) return null;
-    let bez: [P, P, P, P];
-    const k = side(a, b);
-    if (tb) {
-      const p0: P = [a.x + a.w * (port.get(`${i}:out`) ?? 0.5), a.y + a.h], p3: P = [b.x + b.w * (port.get(`${i}:in`) ?? 0.5), b.y];
-      const c = Math.max(30, (p3[1] - p0[1]) / 2);
-      bez = [p0, [p0[0], p0[1] + c], [p3[0], p3[1] - c], p3];
-    } else if (k === "fwd") {
-      const p0: P = [a.x + a.w, a.y + a.h * (port.get(`${i}:out`) ?? 0.5)], p3: P = [b.x, b.y + b.h * (port.get(`${i}:in`) ?? 0.5)];
-      const c = Math.max(36, (p3[0] - p0[0]) / 2);
-      bez = [p0, [p0[0] + c, p0[1]], [p3[0] - c, p3[1]], p3];
-    } else if (k === "same") {
-      const down = b.y > a.y;
-      const p0: P = [a.x + a.w * 0.7, down ? a.y + a.h : a.y], p3: P = [b.x + b.w * 0.7, down ? b.y : b.y + b.h];
-      bez = [p0, [p0[0] + 24, (p0[1] + p3[1]) / 2], [p3[0] + 24, (p0[1] + p3[1]) / 2], p3];
-    } else {
-      const p0: P = [a.x, a.y + a.h * 0.5], p3: P = [b.x + b.w, b.y + b.h * 0.5];
-      const c = Math.max(40, (p0[0] - p3[0]) / 2);
-      bez = [p0, [p0[0] - c, p0[1]], [p3[0] + c, p3[1]], p3];
+  for (const i of order) {
+    const a = byId.get(edges[i].from)!, b = byId.get(edges[i].to)!;
+    let best: { p: Plan; pts: P[]; c: number } | null = null;
+    // Two-way pairs (goods one way, cash the other) run as parallel lines from the start.
+    const pairIdx = edges.findIndex((x, j) => j !== i && x.from === edges[i].to && x.to === edges[i].from);
+    const f = pairIdx < 0 ? 0.5 : pairIdx > i ? 0.36 : 0.64;
+    for (const p of plansFor(a, b)) {
+      const pts = pointsFor(a, b, p, f, f);
+      const c = cost(pts, a.id, b.id) + Math.abs(p.off) * 0.6;
+      if (!best || c < best.c) best = { p, pts, c };
     }
-    const d = `M${bez[0][0]},${bez[0][1]} C${bez[1][0]},${bez[1][1]} ${bez[2][0]},${bez[2][1]} ${bez[3][0]},${bez[3][1]}`;
+    plan.set(i, best!.p); routed.push(best!.pts);
+  }
+
+  // Pass 2: spread ports on each box side so edges leave/arrive at distinct points, ordered to avoid crossings.
+  const ports = new Map<string, { i: number; end: 0 | 1; key: number }[]>();
+  for (const [i, p] of plan) {
+    const a = byId.get(edges[i].from)!, b = byId.get(edges[i].to)!;
+    const ob = [b.x + b.w / 2, b.y + b.h / 2], oa = [a.x + a.w / 2, a.y + a.h / 2];
+    const add = (id: string, s: Side, end: 0 | 1, other: number[]) => {
+      const k = `${id}:${s}`;
+      ports.set(k, [...(ports.get(k) ?? []), { i, end, key: s === "l" || s === "r" ? other[1] : other[0] }]);
+    };
+    add(a.id, p.s0, 0, ob); add(b.id, p.s1, 1, oa);
+  }
+  const frac = new Map<string, number>();
+  for (const list of ports.values()) {
+    list.sort((x, y) => x.key - y.key);
+    const n = list.length, span = Math.min(0.7, 0.22 * (n - 1));
+    list.forEach((it, k) => frac.set(`${it.i}:${it.end}`, n === 1 ? 0.5 : 0.5 - span / 2 + (span * k) / (n - 1)));
+  }
+
+  // Pass 3: final geometry + label placement (pill on the line, away from boxes and other pills).
+  const labels: Rect[] = lay.lanes.map((l) => ({ x: l.x, y: l.y, w: Math.min(l.w, l.name.length * 7 + 28), h: LANE_LABEL - 4 }));
+  const final = new Map<number, P[]>();
+  for (const i of order) {
+    const a = byId.get(edges[i].from)!, b = byId.get(edges[i].to)!;
+    final.set(i, pointsFor(a, b, plan.get(i)!, frac.get(`${i}:0`) ?? 0.5, frac.get(`${i}:1`) ?? 0.5));
+  }
+  const allSegs = [...final.values()].flatMap(segsOf);
+  return edges.map((e, i) => {
+    const pts = final.get(i);
+    if (!pts) return null;
     let label: Routed["label"];
     if (e.label) {
-      const w = e.label.length * 5.6 + 12;
-      let best: { r: { x: number; y: number; w: number; h: number }; x: number; y: number; cost: number } | null = null;
-      outer: for (const dy of [0, -13, 13]) for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) {
-        const [x, y0] = bezAt(bez, t);
-        const y = y0 + dy;
+      const w = e.label.length * 5.5 + 16;
+      let best: { r: Rect; x: number; y: number; c: number } | null = null;
+      const segs = segsOf(pts).map((s, k) => ({ s, k, len: Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]) })).sort((x, y) => y.len - x.len);
+      for (const { s: [p, q], len } of segs) for (const t of [0.5, 0.35, 0.65, 0.22, 0.78]) for (const side of [0, -1, 1]) {
+        const vert = Math.abs(p[0] - q[0]) < 0.5;
+        const x = p[0] + (q[0] - p[0]) * t + (vert ? side * (w / 2 + 5) : 0), y = p[1] + (q[1] - p[1]) * t + (vert ? 0 : side * 13);
         const r = { x: x - w / 2, y: y - 9, w, h: 18 };
-        const cost = overlap(r) + Math.abs(dy) * 2 + Math.abs(t - 0.5) * 40;
-        if (!best || cost < best.cost) best = { r, x, y, cost };
-        if (overlap(r) === 0) break outer;
+        const ov = (o: Rect) => Math.max(0, Math.min(r.x + r.w, o.x + o.w) - Math.max(r.x, o.x)) * Math.max(0, Math.min(r.y + r.h, o.y + o.h) - Math.max(r.y, o.y));
+        let c = boxes.reduce((s, b) => s + ov(b.r) * 4, 0) + labels.reduce((s, l) => s + ov({ x: l.x - 4, y: l.y - 3, w: l.w + 8, h: l.h + 6 }) * 6, 0);
+        for (const [u, v] of allSegs) if (!(u === p && v === q) && segHitsRect(u, v, r)) c += 60;
+        if (r.x < -8 || r.x + r.w > lay.width + 8 || r.y < -8 || r.y + r.h > lay.height + 8) c += 5000;
+        c += Math.abs(t - 0.5) * 30 + Math.abs(side) * 25 + (side === 0 && len < (Math.abs(p[0] - q[0]) < 0.5 ? 40 : w + 24) ? 200 : 0);
+        if (!best || c < best.c) best = { r, x, y, c };
       }
-      if (best) { placed.push(best.r); label = { x: best.x, y: best.y, w }; }
+      if (best) { labels.push(best.r); label = { x: best.x, y: best.y, w }; }
     }
-    return { d, bez, label };
+    return { d: rounded(pts), pts, label };
   });
 }
