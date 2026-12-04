@@ -1,33 +1,52 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildChart } from "@/lib/graphs/data";
-import { analyse, refine, type Usage } from "@/lib/graphs/llm";
-import type { ChartConfig, CustomDataset } from "@/lib/graphs/types";
+import { analyse, describeChange, refine, type ChatTurn, type Usage } from "@/lib/graphs/llm";
+import type { ChartConfig, Commentary, CustomDataset } from "@/lib/graphs/types";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 90;
 
-const dataKey = (c: ChartConfig) => JSON.stringify([c.series, c.derived, c.range, c.start, c.transform, c.currency, c.chartType, c.snapshotMetric]);
+const dataKey = (c: ChartConfig) => JSON.stringify([c.series, c.derived, c.range, c.start, c.transform, c.currency, c.chartType, c.snapshotMetric, c.events, c.eventWindow, c.options.bands]);
 
 export async function POST(req: NextRequest) {
   try {
-    const { config, message, custom = [], idea = "" } = await req.json() as { config: ChartConfig; message: string; custom?: CustomDataset[]; idea?: string };
+    const { config, message, custom = [], idea = "", headline = "", commentary = null, history = [] } = await req.json() as {
+      config: ChartConfig; message: string; custom?: CustomDataset[]; idea?: string; headline?: string; commentary?: Commentary | null; history?: ChatTurn[];
+    };
     if (!message?.trim()) return NextResponse.json({ error: "Say what to change." }, { status: 400 });
-    const r = await refine(config, message.trim(), custom);
+    const current = await buildChart(config, custom);          // cached fetches; gives the copilot authoritative facts
+    const r = await refine(config, message.trim(), custom, { idea, headline, commentary, history: history.slice(-10), current });
+    const usage: Usage[] = [r.usage];
+
+    if (r.intent === "answer" && r.annotations.mode === "keep") {
+      return NextResponse.json({ built: null, commentary: null, reply: r.reply, answer: r.answer, headline: r.headline, changes: [], suggestions: r.suggestions, warnings: [], usage });
+    }
     const changedData = dataKey(r.config) !== dataKey(config);
-    r.config.annotations = changedData ? [] : config.annotations;
-    const built = await buildChart(r.config, custom);
+    r.config.annotations = r.annotations.mode === "replace" ? r.annotations.items.slice(0, 4).map((a) => ({ date: a.date, label: a.label.slice(0, 32) }))
+      : r.annotations.mode === "clear" || changedData ? [] : config.annotations;
+    const built = changedData ? await buildChart(r.config, custom) : { ...current, config: { ...current.config, ...r.config } };
     if (!built.rows.length && !built.snapshot?.length) {
       return NextResponse.json({ error: `That change returned no data. ${built.warnings.join(" ")}` }, { status: 422 });
     }
-    const usage: Usage[] = [r.usage];
-    let commentary = null;
+    // Snap user-requested callouts to real data dates.
+    if (r.annotations.mode === "replace" && built.rows.length) {
+      const ts = built.rows.map((x) => x.t as number);
+      built.config.annotations = built.config.annotations.flatMap((a) => {
+        const t = Date.parse(`${a.date}T00:00:00Z`);
+        if (!isFinite(t) || t < ts[0] || t > ts.at(-1)!) return [];
+        const near = ts.reduce((best, x) => (Math.abs(x - t) < Math.abs(best - t) ? x : best), ts[0]);
+        return [{ date: new Date(near).toISOString().slice(0, 10), label: a.label }];
+      });
+    }
+    let newCommentary = null;
     if (changedData) { // only pay for new words when the numbers changed
-      const a = await analyse(built, idea);
-      commentary = a.commentary;
-      built.config = { ...built.config, annotations: a.annotations };
+      const a = await analyse(built, `${idea}\nLatest request: ${message}`);
+      newCommentary = a.commentary;
+      if (r.annotations.mode !== "replace") built.config = { ...built.config, annotations: a.annotations };
       usage.push(a.usage);
     }
-    return NextResponse.json({ built, commentary, reply: r.reply, headline: r.headline, warnings: r.warnings, usage });
+    return NextResponse.json({ built, commentary: newCommentary, reply: r.reply, answer: r.answer, headline: r.headline,
+      changes: describeChange(config, built.config), suggestions: r.suggestions, warnings: [...r.warnings, ...built.warnings.filter((w) => !current.warnings.includes(w))], usage });
   } catch (e) {
     console.error("[graphs/refine]", e);
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });

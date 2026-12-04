@@ -32,6 +32,9 @@ export async function exportSVG(node: HTMLElement, name: string) {
   download(await toSvg(node, { backgroundColor: "#ffffff" }), `${slug(name)}.svg`);
 }
 
+const xHeader = (b: BuiltChart) => (b.xKind === "offset" ? "Days from event" : b.xKind === "season" ? "Day of year" : "Date");
+const xCell = (b: BuiltChart, t: number) => (b.xKind && b.xKind !== "time" ? String(t) : new Date(t).toISOString().slice(0, 10));
+
 function visible(built: BuiltChart) {
   const hidden = new Set(built.config.series.filter((s) => s.hidden).map((s) => s.id));
   return built.series.filter((s) => !hidden.has(s.id) && s.points.length);
@@ -39,8 +42,8 @@ function visible(built: BuiltChart) {
 
 export function exportCSV(built: BuiltChart, name: string) {
   const vs = visible(built);
-  const lines = [["Date", ...vs.map((s) => `"${s.label} (${s.unit})"`)].join(",")];
-  for (const r of built.rows) lines.push([new Date(r.t as number).toISOString().slice(0, 10), ...vs.map((s) => r[s.id] ?? "")].join(","));
+  const lines = [[xHeader(built), ...vs.map((s) => `"${s.label} (${s.unit})"`)].join(",")];
+  for (const r of built.rows) lines.push([xCell(built, r.t as number), ...vs.map((s) => r[s.id] ?? "")].join(","));
   download(new Blob([lines.join("\n")], { type: "text/csv" }), `${slug(name)}.csv`);
 }
 
@@ -49,7 +52,7 @@ export function exportCSV(built: BuiltChart, name: string) {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const colL = (i: number) => { let s = ""; i += 1; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 
-function chartXml(title: string, type: ExcelType, cols: { name: string; col: string; axis: "left" | "right" }[], n: number, colors: string[]) {
+function chartXml(title: string, type: ExcelType, cols: { name: string; col: string; axis: "left" | "right" }[], n: number, colors: string[], timeAxis = true) {
   const last = n + 1;
   const cat = `<c:cat><c:numRef><c:f>Data!$A$2:$A$${last}</c:f></c:numRef></c:cat>`;
   const val = (c: string) => `<c:val><c:numRef><c:f>Data!$${c}$2:$${c}$${last}</c:f></c:numRef></c:val>`;
@@ -62,7 +65,9 @@ function chartXml(title: string, type: ExcelType, cols: { name: string; col: str
   const areaSer = (c: { col: string }, i: number) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx(c.col)}${fill(hexOf(i))}${cat}${val(c.col)}</c:ser>`;
   const grid = `<c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="D9D9D9"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>`;
   const txPr = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
-  const dateAx = (id: number, cross: number, del = 0) => `<c:dateAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="mmm-yy" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblOffset val="100"/><c:baseTimeUnit val="days"/></c:dateAx>`;
+  const dateAx = (id: number, cross: number, del = 0) => !timeAxis
+    ? `<c:catAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="${Math.max(1, Math.round(n / 8))}"/><c:noMultiLvlLbl val="0"/></c:catAx>`
+    : `<c:dateAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="mmm-yy" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblOffset val="100"/><c:baseTimeUnit val="days"/></c:dateAx>`;
   const valAx = (id: number, cross: number, pos: "l" | "r" | "b", withGrid: boolean, crosses = "autoZero") => `<c:valAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${withGrid ? grid : ""}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="${crosses}"/><c:crossBetween val="between"/></c:valAx>`;
 
   let plot = "";
@@ -99,10 +104,11 @@ const REL = (target: string, type: string) => `<?xml version="1.0" encoding="UTF
 export function buildWorkbook(built: BuiltChart, opts: { title: string; type: ExcelType; commentary?: Commentary | null; nativeChart: boolean; colors?: string[] }): Uint8Array {
   const vs = visible(built);
   const wb = XLSX.utils.book_new();
-  const header = ["Date", ...vs.map((s) => s.label)];
-  const rows = built.rows.map((r) => [(r.t as number) / 864e5 + 25569, ...vs.map((s) => (r[s.id] as number | null) ?? null)]);
+  const timeX = !built.xKind || built.xKind === "time";
+  const header = [xHeader(built), ...vs.map((s) => s.label)];
+  const rows = built.rows.map((r) => [timeX ? (r.t as number) / 864e5 + 25569 : (r.t as number), ...vs.map((s) => (r[s.id] as number | null) ?? null)]);
   const data = XLSX.utils.aoa_to_sheet([header, ...rows]);
-  for (let i = 0; i < rows.length; i++) { const c = data[`A${i + 2}`]; if (c) c.z = "yyyy-mm-dd"; }
+  if (timeX) for (let i = 0; i < rows.length; i++) { const c = data[`A${i + 2}`]; if (c) c.z = "yyyy-mm-dd"; }
   for (let j = 0; j < vs.length; j++) for (let i = 0; i < rows.length; i++) { const c = data[`${colL(j + 1)}${i + 2}`]; if (c) c.z = "#,##0.00"; }
   data["!cols"] = [{ wch: 12 }, ...vs.map((s) => ({ wch: Math.max(12, s.label.length + 2) }))];
   data["!freeze"] = { xSplit: 1, ySplit: 1 } as never;
@@ -136,7 +142,7 @@ export function buildWorkbook(built: BuiltChart, opts: { title: string; type: Ex
   files["xl/drawings/drawing1.xml"] = strToU8(DRAWING);
   files["xl/drawings/_rels/drawing1.xml.rels"] = strToU8(REL("../charts/chart1.xml", "chart"));
   const cols = vs.map((s, j) => ({ name: s.label, col: colL(j + 1), axis: s.axis }));
-  files["xl/charts/chart1.xml"] = strToU8(chartXml(opts.title, opts.type, cols, rows.length, opts.colors ?? EXCEL.palette));
+  files["xl/charts/chart1.xml"] = strToU8(chartXml(opts.title, opts.type, cols, rows.length, opts.colors ?? EXCEL.palette, !built.xKind || built.xKind === "time"));
   let ct = strFromU8(files["[Content_Types].xml"]);
   ct = ct.replace("</Types>", '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>');
   files["[Content_Types].xml"] = strToU8(ct);
@@ -153,7 +159,7 @@ export function exportXLSX(built: BuiltChart, opts: Parameters<typeof buildWorkb
 export function exportPython(built: BuiltChart, headline: string, styleId: HouseStyle) {
   const st = STYLES[styleId];
   const vs = visible(built);
-  const csv = ["date," + vs.map((s) => s.id).join(","), ...built.rows.map((r) => [new Date(r.t as number).toISOString().slice(0, 10), ...vs.map((s) => r[s.id] ?? "")].join(","))].join("\n");
+  const csv = ["date," + vs.map((s) => s.id).join(","), ...built.rows.map((r) => [xCell(built, r.t as number), ...vs.map((s) => r[s.id] ?? "")].join(","))].join("\n");
   const series = vs.map((s, i) => `    ("${s.id}", ${JSON.stringify(s.label)}, "${s.axis}", "${st.palette[i % st.palette.length]}"),`).join("\n");
   const code = `# ${headline}
 # ${built.subtitle}
@@ -168,7 +174,7 @@ SERIES = [
 ${series}
 ]
 
-df = pd.read_csv(io.StringIO(DATA), parse_dates=["date"]).set_index("date")
+df = pd.read_csv(io.StringIO(DATA)${built.xKind && built.xKind !== "time" ? "" : ', parse_dates=["date"]'}).set_index("date")
 plt.rcParams.update({"font.family": "Helvetica", "font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
 fig, ax = plt.subplots(figsize=(10, 5.2), dpi=150)
 ax2 = ax.twinx() if any(a == "right" for _, _, a, _ in SERIES) else None
@@ -181,7 +187,7 @@ for col, label, axis, color in SERIES:
                         va="center", fontsize=9, color="white", fontweight="bold",
                         bbox=dict(boxstyle="round,pad=0.25", fc=color, ec="none"))
 ax.grid(axis="y", color="${st.grid}", lw=0.8)
-ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y" if (df.index[-1] - df.index[0]).days > 6 * 365 else "%b'%y"))
+${built.xKind && built.xKind !== "time" ? `ax.set_xlabel("${built.xKind === "offset" ? "Days from event" : "Day of year"}", fontsize=9, color="${st.muted}")` : `ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y" if (df.index[-1] - df.index[0]).days > 6 * 365 else "%b'%y"))`}
 handles = ax.get_legend_handles_labels()
 if ax2 is not None:
     h2 = ax2.get_legend_handles_labels(); handles = (handles[0] + h2[0], handles[1] + h2[1])

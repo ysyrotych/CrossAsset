@@ -2,8 +2,8 @@
 
 export type Source = "FRED" | "Yahoo" | "Custom";
 export type Freq = "D" | "W" | "M" | "Q";
-export type ChartType = "line" | "area" | "bar" | "combo" | "scatter" | "snapshot";
-export type Transform = "level" | "rebase100" | "pct_from_start" | "yoy" | "drawdown";
+export type ChartType = "line" | "area" | "bar" | "combo" | "scatter" | "snapshot" | "analog" | "seasonal";
+export type Transform = "level" | "rebase100" | "pct_from_start" | "yoy" | "drawdown" | "zscore";
 export type Range = "6M" | "1Y" | "2Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
 export type HouseStyle = "crossasset" | "goldman" | "jpmorgan" | "evercore" | "bofa" | "wellsfargo";
 export type SnapshotMetric = "total_return" | "cagr" | "volatility" | "max_drawdown" | "latest";
@@ -17,12 +17,14 @@ export interface SeriesDef {
   render?: "line" | "bar" | "area";
   hidden?: boolean;      // fetched only to feed a derived series
   invert?: boolean;      // plot on an inverted axis (e.g. real yields vs gold)
+  shift?: number;        // months to advance (+) or lag (−) the series in time — leading-indicator charts
 }
 
 export interface DerivedDef {
   id: string;
   label: string;
-  op: "ratio" | "spread";
+  op: "ratio" | "spread" | "corr";
+  window?: number;       // months, for rolling correlation
   a: string;             // SeriesDef.id
   b: string;
   axis: "left" | "right";
@@ -34,6 +36,7 @@ export interface ChartOptions {
   logScale: boolean;
   legend: "top" | "bottom" | "none";
   gridlines: boolean;
+  bands?: boolean;       // historical mean ±1σ/±2σ reference lines
 }
 
 export interface Annotation { date: string; label: string }
@@ -50,6 +53,8 @@ export interface ChartConfig {
   snapshotMetric?: SnapshotMetric;
   options: ChartOptions;
   annotations: Annotation[];
+  events?: Annotation[];   // analog/event-study anchor dates
+  eventWindow?: number;    // months after each event (analog)
 }
 
 export interface Point { t: number; v: number } // t = epoch ms (UTC midnight)
@@ -67,6 +72,7 @@ export interface ResolvedSeries {
   points: Point[];
   derived: boolean;
   error?: string;
+  emphasis?: "primary" | "muted" | "average";
 }
 
 export interface SeriesStats {
@@ -95,6 +101,9 @@ export interface BuiltChart {
   recessions: { start: number; end: number }[];
   snapshot?: { id: string; label: string; value: number }[];
   scatter?: { points: { x: number; y: number; t: number }[]; slope: number; intercept: number; r2: number };
+  xKind: "time" | "offset" | "season";   // offset = days from event; season = day of year
+  refLines: { y: number; label: string; axis: "left" | "right"; strong?: boolean }[];
+  band?: { label: string };                // rows carry lo/hi keys for a range band
   warnings: string[];
 }
 

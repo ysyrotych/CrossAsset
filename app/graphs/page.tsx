@@ -14,15 +14,16 @@ import type {
 
 interface Usage { model: string; input: number; output: number; usd: number }
 type Tab = "studio" | "excel" | "flows";
+interface ChatMsg { role: "user" | "ai"; text: string; answer?: string; changes?: string[]; warnings?: string[]; edited?: boolean }
 
 const RANGES: Range[] = ["6M", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"];
 const TRANSFORMS: { id: Transform; label: string }[] = [
   { id: "level", label: "Level" }, { id: "rebase100", label: "Rebased = 100" }, { id: "pct_from_start", label: "% change" },
-  { id: "yoy", label: "YoY" }, { id: "drawdown", label: "Drawdown" },
+  { id: "yoy", label: "YoY" }, { id: "drawdown", label: "Drawdown" }, { id: "zscore", label: "Z-score vs history" },
 ];
 const CHART_TYPES: { id: ChartType; label: string }[] = [
   { id: "line", label: "Line" }, { id: "area", label: "Area" }, { id: "bar", label: "Bar" }, { id: "combo", label: "Combo" },
-  { id: "scatter", label: "Scatter" }, { id: "snapshot", label: "Ranking" },
+  { id: "scatter", label: "Scatter" }, { id: "snapshot", label: "Ranking" }, { id: "seasonal", label: "Seasonality" }, { id: "analog", label: "Event study" },
 ];
 const EXAMPLES = [
   "S&P 500 vs European stocks over the last 10 years in dollar terms",
@@ -31,6 +32,9 @@ const EXAMPLES = [
   "Which major equity markets did best this year?",
   "Gold vs real yields — has the relationship broken?",
   "Semiconductors vs software performance since ChatGPT",
+  "What do stocks do after the Fed's first rate cut?",
+  "Is this a normal year for the S&P 500?",
+  "Has the stock–bond correlation flipped?",
 ];
 
 async function post<T>(url: string, body: unknown): Promise<T> {
@@ -228,14 +232,18 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   const [exhibitNo, setExhibitNo] = useState(1);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
-  const [chat, setChat] = useState<{ role: "user" | "ai"; text: string }[]>([]);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [undoStack, setUndoStack] = useState<{ built: BuiltChart; commentary: Commentary | null; headline: string }[]>([]);
+  const [suggest, setSuggest] = useState<string[]>([]);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = chatEnd.current; if (el) el.scrollTop = el.scrollHeight; }, [chat, busy]);
   const [msg, setMsg] = useState("");
   const [withTakeaways, setWithTakeaways] = useState(false);
   const exhibitRef = useRef<HTMLDivElement>(null);
 
   async function generate(text = idea) {
     if (!text.trim()) return;
-    setIdea(text); setErr(""); setStage("planning"); setBuilt(null); setCommentary(null); setChat([]);
+    setIdea(text); setErr(""); setStage("planning"); setBuilt(null); setCommentary(null); setChat([]); setUndoStack([]); setSuggest([]);
     try {
       const r = await post<{ thesis: string; proposals: Proposal[]; usage: Usage[] }>("/api/graphs/plan", { idea: text, custom, customOnly });
       setThesis(r.thesis); setProposals(r.proposals); addUsage(r.usage); setStage("proposals");
@@ -274,18 +282,31 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   }
 
   async function send(text = msg) {
-    if (!built || !text.trim()) return;
-    setChat((c) => [...c, { role: "user", text }]); setMsg(""); setBusy("Applying your change…"); setErr("");
+    if (!built || !text.trim() || busy) return;
+    const history = chat.map((m) => ({ role: m.role, text: [m.text, m.answer].filter(Boolean).join(" ") }));
+    setChat((c) => [...c, { role: "user", text }]); setMsg(""); setBusy("Thinking…"); setErr("");
     try {
-      const r = await post<{ built: BuiltChart; commentary: Commentary | null; reply: string; headline: string; warnings: string[]; usage: Usage[] }>(
-        "/api/graphs/refine", { config: built.config, message: text, custom, idea });
-      setBuilt(r.built);
-      if (r.commentary) { setCommentary(r.commentary); setHeadline(r.commentary.headline); }
+      const r = await post<{ built: BuiltChart | null; commentary: Commentary | null; reply: string; answer: string; headline: string; changes: string[]; suggestions: string[]; warnings: string[]; usage: Usage[] }>(
+        "/api/graphs/refine", { config: built.config, message: text, custom, idea, headline, commentary, history });
+      if (r.built) {
+        setUndoStack((u) => [...u.slice(-19), { built, commentary, headline }]);
+        setBuilt(r.built);
+        if (r.commentary) { setCommentary(r.commentary); setHeadline(r.commentary.headline); }
+      }
       if (r.headline) setHeadline(r.headline);
       addUsage(r.usage);
-      setChat((c) => [...c, { role: "ai", text: [r.reply, ...r.warnings].join(" ") }]);
-    } catch (e) { setChat((c) => [...c, { role: "ai", text: `Couldn't apply that: ${e instanceof Error ? e.message : e}` }]); }
+      setSuggest(r.suggestions);
+      setChat((c) => [...c, { role: "ai", text: r.reply, answer: r.answer, changes: r.changes, warnings: r.warnings, edited: !!r.built }]);
+    } catch (e) { setChat((c) => [...c, { role: "ai", text: `Couldn't do that: ${e instanceof Error ? e.message : e}` }]); }
     finally { setBusy(""); }
+  }
+
+  function undo() {
+    const last = undoStack.at(-1);
+    if (!last) return;
+    setBuilt(last.built); setCommentary(last.commentary); setHeadline(last.headline);
+    setUndoStack((u) => u.slice(0, -1));
+    setChat((c) => [...c, { role: "ai", text: "Reverted the last change." }]);
   }
 
   const cfg = built?.config;
@@ -402,7 +423,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
               </select>
               <select value={cfg.chartType} onChange={(e) => rebuild({ chartType: e.target.value as ChartType })}
                 className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
-                {CHART_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                {CHART_TYPES.filter((t) => t.id !== "analog" || cfg.events?.length).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
               {cfg.chartType === "snapshot" && (
                 <select value={cfg.snapshotMetric ?? "total_return"} onChange={(e) => rebuild({ snapshotMetric: e.target.value as ChartConfig["snapshotMetric"] })}
@@ -416,6 +437,8 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                 <Toggle on={cfg.options.recessions} onChange={(v) => rebuild({ options: { ...cfg.options, recessions: v } })}>Recessions</Toggle>
                 <Toggle on={cfg.options.endLabels} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, endLabels: v } } })}>End labels</Toggle>
                 <Toggle on={cfg.options.logScale} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, logScale: v } } })}>Log</Toggle>
+                {(cfg.chartType === "line" || cfg.chartType === "area") && <Toggle on={!!cfg.options.bands} onChange={(v) => rebuild({ options: { ...cfg.options, bands: v } })}>±σ bands</Toggle>}
+                {undoStack.length > 0 && <button onClick={undo} disabled={!!busy} className="text-[12px] text-[#2f6fde] hover:underline disabled:opacity-40">↶ Undo</button>}
               </div>
               {busy && <Spinner text={busy} />}
             </div>
@@ -505,22 +528,47 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                 </div>
 
                 <div className={`${card} flex flex-col p-4`}>
-                  <div className={label}>Refine in plain English</div>
-                  <div className="mt-2 max-h-56 space-y-2 overflow-auto">
-                    {chat.map((m, i) => (
-                      <div key={i} className={`rounded-lg px-3 py-2 text-[12.5px] leading-snug ${m.role === "user" ? "ml-6 bg-[#0c1b38] text-white" : "mr-6 bg-[#f3f4f6] text-[#0c1b38]"}`}>{m.text}</div>
+                  <div className="flex items-center justify-between">
+                    <div className={label}>Chart copilot</div>
+                    <span className="text-[10.5px] text-[#9ca3af]">Sees the data, facts &amp; your conversation</span>
+                  </div>
+                  {chat.length === 0 && (
+                    <p className="mt-1 text-[12px] leading-snug text-[#6b7280]">Ask about the chart (&ldquo;why did Europe lag in 2022?&rdquo;, &ldquo;how stretched is this vs history?&rdquo;) or tell it what to change (&ldquo;add the Nikkei&rdquo;, &ldquo;mark the SVB collapse&rdquo;, &ldquo;advance the curve 12 months&rdquo;).</p>
+                  )}
+                  <div ref={chatEnd} className="mt-2 max-h-80 space-y-2 overflow-auto">
+                    {chat.map((m, i) => m.role === "user" ? (
+                      <div key={i} className="ml-6 rounded-lg bg-[#0c1b38] px-3 py-2 text-[12.5px] leading-snug text-white">{m.text}</div>
+                    ) : (
+                      <div key={i} className="mr-4 rounded-lg bg-[#f3f4f6] px-3 py-2 text-[12.5px] leading-snug text-[#0c1b38]">
+                        <div>{m.text}</div>
+                        {m.answer && (
+                          <div className="mt-1.5 border-l-2 border-[#2f6fde] pl-2 text-[12.5px] leading-relaxed text-[#1f2937]">
+                            {m.answer.split(/(\[F\d+(?:\s*,\s*F\d+)*\])/g).map((part, j) => /^\[F\d+/.test(part)
+                              ? <span key={j} title={part.slice(1, -1).split(/\s*,\s*/).map((id) => `${id}: ${factById.get(id) ?? ""}`).join("\n")}
+                                  className="mx-0.5 cursor-help rounded bg-white px-1 text-[10px] font-semibold text-[#2f6fde]">{part.slice(1, -1)}</span>
+                              : <span key={j}>{part}</span>)}
+                          </div>
+                        )}
+                        {!!m.changes?.length && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {m.changes.map((c) => <span key={c} className="rounded bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-[#173a7a]">{c}</span>)}
+                          </div>
+                        )}
+                        {!!m.warnings?.length && <div className="mt-1 text-[11px] text-[#92400e]">{m.warnings.join(" ")}</div>}
+                      </div>
                     ))}
+                    {busy === "Thinking…" && <div className="mr-4 rounded-lg bg-[#f3f4f6] px-3 py-2"><Spinner text="Reading the chart…" /></div>}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {(commentary?.followUps ?? []).concat(["Add the DAX", "Show relative performance as a ratio", "Since 2020 only"]).slice(0, 5).map((f) => (
+                    {(suggest.length ? suggest : commentary?.followUps ?? []).concat(["Mark the key turning points", "How stretched is this vs history?", "Show relative performance as a ratio"]).filter((x, i, arr) => arr.indexOf(x) === i).slice(0, 5).map((f) => (
                       <button key={f} onClick={() => send(f)} disabled={!!busy} className="rounded-full border border-[#e5e7eb] px-2.5 py-1 text-left text-[11.5px] text-[#4b5563] hover:border-[#2f6fde] disabled:opacity-40">{f}</button>
                     ))}
                   </div>
                   <div className="mt-2 flex gap-2">
                     <input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} disabled={!!busy}
-                      placeholder="e.g. add Nikkei, put 10Y yield on the right axis"
+                      placeholder="Ask or instruct — e.g. why the gap since 2022? / add Nikkei"
                       className="h-9 flex-1 rounded-lg border border-[#e5e7eb] px-3 text-[13px] outline-none focus:border-[#2f6fde]" />
-                    <button onClick={() => send()} disabled={!msg.trim() || !!busy} className={`${btnPrimary} h-9`}>Apply</button>
+                    <button onClick={() => send()} disabled={!msg.trim() || !!busy} className={`${btnPrimary} h-9`}>Send</button>
                   </div>
                 </div>
               </div>

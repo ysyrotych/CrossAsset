@@ -32,7 +32,16 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   const hasLeft = visible.some((s) => s.axis === "left");
   const hasRight = visible.some((s) => s.axis === "right");
   const invertedRight = cfg.series.some((d) => d.invert && d.axis === "right" && !d.hidden);
-  const color = (s: ResolvedSeries) => st.palette[visible.indexOf(s) % st.palette.length];
+  const xKind = built.xKind ?? "time";
+  const muted = visible.filter((s) => s.emphasis === "muted");
+  const color = (s: ResolvedSeries) => {
+    if (s.emphasis === "primary") return st.accent;
+    if (s.emphasis === "average") return st.text;
+    if (s.emphasis === "muted") return st.palette[(muted.indexOf(s) + 1) % st.palette.length];
+    return st.palette[visible.indexOf(s) % st.palette.length];
+  };
+  const strokeW = (s: ResolvedSeries) => (s.emphasis === "primary" ? 2.8 : s.emphasis === "average" ? 2.2 : s.emphasis === "muted" ? 1.3 : visible.indexOf(s) === 0 ? 2.4 : 2);
+  const dash = (s: ResolvedSeries) => (s.emphasis === "average" ? "5 3" : undefined);
   const mixed = visible.some((s) => s.derived) && visible.some((s) => !s.derived);
 
   const lastIdx = useMemo(() => {
@@ -43,7 +52,19 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
 
   const tMin = (built.rows[0]?.t as number) ?? 0;
   const tMax = (built.rows.at(-1)?.t as number) ?? 0;
-  const { ticks, fmt } = timeTicks(tMin, tMax);
+  const MONTH_STARTS = [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const offsetTicks = () => {
+    const span = tMax - tMin, stepM = span > 900 ? 6 : span > 400 ? 3 : span > 150 ? 1 : 0.5;
+    const out: number[] = [];
+    for (let m = Math.ceil(tMin / 30.44 / stepM) * stepM; m * 30.44 <= tMax; m += stepM) out.push(Math.round(m * 30.44));
+    return out;
+  };
+  const fmtOffset = (d: number) => { const m = Math.round(d / 30.44 * 2) / 2; return d === 0 || m === 0 ? "Event" : `${m > 0 ? "+" : ""}${m}m`; };
+  const time = timeTicks(tMin, tMax);
+  const { ticks, fmt } = xKind === "offset" ? { ticks: offsetTicks(), fmt: fmtOffset }
+    : xKind === "season" ? { ticks: MONTH_STARTS, fmt: (d: number) => MONTHS[MONTH_STARTS.findIndex((x) => x === d)] ?? "" } : time;
+  const fmtX = (v: number) => (xKind === "offset" ? `${v >= 0 ? "+" : ""}${v} days from event` : xKind === "season" ? new Date(Date.UTC(2001, 0, v)).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" }) : fmtDay(v));
   const unitOf = (axis: "left" | "right") => [...new Set(visible.filter((s) => s.axis === axis).map((s) => s.unit))].join(" / ");
   const leftUnit = unitOf("left"), rightUnit = unitOf("right");
   const axisTick = { fontSize: 11, fill: st.axis, fontFamily: st.font };
@@ -70,7 +91,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
         if (!active || !payload?.length) return null;
         return (
           <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 6, padding: "8px 10px", boxShadow: "0 6px 20px rgba(12,27,56,0.12)", fontFamily: st.font, minWidth: 170 }}>
-            <div style={{ fontSize: 11, color: st.muted, marginBottom: 4 }}>{fmtDay(Number(label))}</div>
+            <div style={{ fontSize: 11, color: st.muted, marginBottom: 4 }}>{fmtX(Number(label))}</div>
             {payload.filter((p) => p.value != null).map((p) => {
               const s = visible.find((v) => v.id === p.dataKey);
               if (!s) return null;
@@ -89,8 +110,15 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   );
 
   const refLines: React.ReactNode[] = [];
-  if (cfg.transform === "rebase100") refLines.push(<ReferenceLine key="b100" y={100} yAxisId={hasLeft ? "left" : "right"} stroke={st.muted} strokeDasharray="4 3" strokeWidth={1} />);
-  if (["pct_from_start", "yoy", "drawdown"].includes(cfg.transform) || visible.some((s) => s.points.some((p) => p.v < 0) && s.points.some((p) => p.v > 0)))
+  for (const [i, r] of (built.refLines ?? []).entries()) {
+    const axisId = r.axis === "right" && hasRight ? "right" : hasLeft ? "left" : "right";
+    refLines.push(<ReferenceLine key={`rl${i}`} y={r.y} yAxisId={axisId} stroke={r.strong ? st.axis : st.muted} strokeWidth={1}
+      strokeDasharray={r.strong ? undefined : "3 3"} ifOverflow="extendDomain"
+      label={r.label ? { value: r.label, position: "insideTopLeft", fontSize: 10, fill: st.muted, fontFamily: st.font } : undefined} />);
+  }
+  if (xKind === "offset") refLines.push(<ReferenceLine key="ev" x={0} yAxisId={hasLeft ? "left" : "right"} stroke={st.text} strokeWidth={1} strokeDasharray="2 3" />);
+  if (xKind === "time" && cfg.transform === "rebase100") refLines.push(<ReferenceLine key="b100" y={100} yAxisId={hasLeft ? "left" : "right"} stroke={st.muted} strokeDasharray="4 3" strokeWidth={1} />);
+  if (xKind === "time" && cfg.transform !== "zscore" && (["pct_from_start", "yoy", "drawdown"].includes(cfg.transform) || visible.some((s) => s.points.some((p) => p.v < 0) && s.points.some((p) => p.v > 0))))
     refLines.push(<ReferenceLine key="zero" y={0} yAxisId={hasLeft ? "left" : "right"} stroke={st.axis} strokeWidth={1} />);
 
   function timeChart() {
@@ -110,12 +138,14 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
         {built.recessions.map((r) => (
           <ReferenceArea key={r.start} x1={Math.max(r.start, tMin)} x2={Math.min(r.end, tMax)} yAxisId={hasLeft ? "left" : "right"} fill="#94a3b8" fillOpacity={0.16} ifOverflow="hidden" />
         ))}
-        <XAxis dataKey="t" type="number" scale="time" domain={[tMin, tMax]} ticks={ticks} tickFormatter={fmt}
+        <XAxis dataKey="t" type="number" scale={xKind === "time" ? "time" : "linear"} domain={[tMin, tMax]} ticks={ticks} tickFormatter={fmt}
           tick={axisTick} tickLine={false} axisLine={{ stroke: st.axis, strokeWidth: 1 }} minTickGap={8} />
         <YAxis yAxisId="left" hide={!hasLeft} orientation="left" tick={axisTick} tickLine={false} axisLine={false} width={52}
           tickFormatter={(v) => fmtValue(v, leftUnit)} scale={logOk ? "log" : "auto"} domain={logOk ? ["auto", "auto"] : ["auto", "auto"]} allowDataOverflow={false} />
         <YAxis yAxisId="right" hide={!hasRight} orientation="right" tick={axisTick} tickLine={false} axisLine={false} width={52}
           tickFormatter={(v) => fmtValue(v, rightUnit)} domain={["auto", "auto"]} reversed={invertedRight} />
+        {built.band && <Area dataKey={(r: Record<string, number | null>) => (r.lo != null && r.hi != null ? [r.lo, r.hi] : null)} yAxisId="left"
+          stroke="none" fill={st.palette[1] ?? "#94a3b8"} fillOpacity={0.14} isAnimationActive={false} name={built.band.label} />}
         {refLines}
         {tooltip}
         {visible.map((s) => {
@@ -123,8 +153,9 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
           const common = { dataKey: s.id, yAxisId: s.axis, isAnimationActive: false, name: s.label } as const;
           if (render === "bar") return <Bar key={s.id} {...common} fill={color(s)} maxBarSize={14} />;
           if (render === "area") return <Area key={s.id} {...common} type="linear" stroke={color(s)} fill={color(s)} fillOpacity={0.14} strokeWidth={2} connectNulls dot={false} label={endLabel(s)} />;
-          return <Line key={s.id} {...common} type="linear" stroke={color(s)} strokeWidth={visible.indexOf(s) === 0 ? 2.4 : 2} dot={false} connectNulls
-            strokeDasharray={mixed && s.derived ? "6 3" : undefined} label={endLabel(s)} activeDot={{ r: 3.5, strokeWidth: 0 }} />;
+          return <Line key={s.id} {...common} type="linear" stroke={color(s)} strokeWidth={strokeW(s)} dot={false} connectNulls={xKind === "time"}
+            strokeOpacity={s.emphasis === "muted" ? 0.75 : 1}
+            strokeDasharray={dash(s) ?? (mixed && s.derived && !s.emphasis ? "6 3" : undefined)} label={endLabel(s)} activeDot={{ r: 3.5, strokeWidth: 0 }} />;
         })}
         {ann.map((a) => (
           <ReferenceDot key={a.t} x={a.t} y={a.y} yAxisId={a.s.axis} r={3.5} fill="#fff" stroke={color(a.s)} strokeWidth={2} ifOverflow="extendDomain"
@@ -179,11 +210,16 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
     <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", margin: cfg.options.legend === "top" ? "0 0 6px" : "8px 0 0" }}>
       {visible.map((s) => (
         <span key={s.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: st.text }}>
-          <svg width="18" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke={color(s)} strokeWidth={cfg.chartType === "bar" ? 8 : 2.5}
-            strokeDasharray={mixed && s.derived ? "5 3" : undefined} /></svg>
+          <svg width="18" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke={color(s)} strokeWidth={cfg.chartType === "bar" ? 8 : Math.max(1.6, strokeW(s))}
+            strokeDasharray={dash(s) ?? (mixed && s.derived && !s.emphasis ? "5 3" : undefined)} /></svg>
           {legendLabel(s)}
         </span>
       ))}
+      {built.band && (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: st.text }}>
+          <span style={{ width: 18, height: 8, background: st.palette[1] ?? "#94a3b8", opacity: 0.25 }} />{built.band.label}
+        </span>
+      )}
     </div>
   );
   const scatterNote = cfg.chartType === "scatter" && built.scatter

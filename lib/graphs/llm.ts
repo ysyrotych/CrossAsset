@@ -6,6 +6,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { catalogLine, lookup, retrieve } from "./catalog";
 import { searchSeries } from "./data";
+import { eventCatalogText } from "./events";
 import type { BuiltChart, ChartConfig, Commentary, CustomDataset, FlowKind, FlowSpec, SeriesDef } from "./types";
 
 export const PLANNER_MODEL = "claude-haiku-5-5";
@@ -42,25 +43,30 @@ const SeriesZ = z.object({
   render: z.enum(["line", "bar", "area"]),
   hidden: z.boolean().describe("true if fetched only to build a derived ratio/spread and not drawn itself"),
   invert: z.boolean().describe("true to plot on an inverted right axis, the sell-side convention when the driver moves opposite to the asset (e.g. real yields vs gold, USD vs EM)"),
+  shift: z.number().int().describe("Months to push this series forward in time (e.g. 6 = a leading indicator advanced 6 months so it lines up with what it predicts); 0 normally"),
 });
 const DerivedZ = z.object({
   label: z.string(),
-  op: z.enum(["ratio", "spread"]),
+  op: z.enum(["ratio", "spread", "corr"]).describe("ratio = a/b relative performance; spread = a−b; corr = rolling correlation of returns/changes"),
+  window: z.number().int().describe("Rolling window in months for corr (e.g. 12); 0 otherwise"),
   a: z.number().int().describe("0-based index into series[]"),
   b: z.number().int().describe("0-based index into series[]"),
   axis: z.enum(["left", "right"]),
 });
 const ChartZ = z.object({
   title: z.string().describe("Working title stating the message, not the data (e.g. 'US equities have left Europe behind')"),
-  chartType: z.enum(["line", "area", "bar", "combo", "scatter", "snapshot"]),
+  chartType: z.enum(["line", "area", "bar", "combo", "scatter", "snapshot", "analog", "seasonal"]).describe("analog = event study: one series, paths aligned on event dates; seasonal = this year vs history by calendar day, one series"),
   series: z.array(SeriesZ),
   derived: z.array(DerivedZ),
   range: z.enum(["6M", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"]),
   start: z.string().describe("Custom start date YYYY-MM-DD when a specific year/date/event is named (e.g. 'since 2020' → 2020-01-01, 'since ChatGPT' → 2022-11-30); otherwise empty string"),
-  transform: z.enum(["level", "rebase100", "pct_from_start", "yoy", "drawdown"]),
+  transform: z.enum(["level", "rebase100", "pct_from_start", "yoy", "drawdown", "zscore"]),
   currency: z.enum(["native", "USD"]),
   snapshotMetric: z.enum(["total_return", "cagr", "volatility", "max_drawdown", "latest"]),
   recessions: z.boolean(),
+  bands: z.boolean().describe("Draw historical average and ±1σ/±2σ lines (valuation-style 'is this extreme?' charts)"),
+  events: z.array(z.object({ date: z.string().describe("YYYY-MM-DD"), label: z.string().describe("≤ 3 words, e.g. 'Sep 2024'") })).describe("analog only: 3–8 event dates from the EVENT LIBRARY or well-known dates; [] otherwise"),
+  eventWindow: z.number().int().describe("analog only: months after each event to show (3–36); 0 otherwise"),
 });
 type ChartOut = z.infer<typeof ChartZ>;
 
@@ -71,6 +77,11 @@ const CRAFT = `How top sell-side desks (Goldman Sachs, J.P. Morgan, BofA, Everco
 - Dispersion or league tables (e.g. which markets/sectors won): "snapshot" horizontal bars of total_return, cagr, volatility or max_drawdown.
 - Drawdown views show pain and recovery; YoY suits macro data (CPI, payrolls, GDP).
 - Scatter for "does X explain Y" (first series = x, second = y), with enough history (5Y+).
+- Event study ("analog"): "what happens after the first Fed cut / after bear-market lows / after elections" — ONE series, 4–8 dated events, eventWindow 6–24 months. The current cycle is drawn bold against history.
+- Seasonality ("seasonal"): "is this a normal year / typical path into year-end" — ONE series; range 10Y or 20Y sets the years of history.
+- Leading indicators: shift the leading series forward (shift = months, e.g. ISM/copper/curve vs earnings or growth) so the lines overlap; label it e.g. "Curve (adv. 12m, rhs)".
+- Rolling correlation (derived op corr, window 12) for "has the stock–bond/asset–driver relationship flipped?".
+- Z-score transform or bands=true for "is this stretched vs history?" (valuation, spreads, positioning-style questions).
 - Data limits: FRED ICE BofA spread series (BAML*) only have ~3 years of history — for longer credit stories use HYG/LQD or pick a 3Y range. Non-US government yields on FRED are monthly.
 - Never more than 4 drawn series on time-series charts; "snapshot" league tables should rank 6–8 markets/assets.
 - Dates: "this year"/"YTD" → start = Jan 1 of the current year; "since X" → start at that date; otherwise use range. Each series comes from exactly one source. Prefer index levels for markets, ETFs only when USD tradable terms matter.`;
@@ -91,7 +102,10 @@ ${CRAFT}
 Rules:
 - Use ONLY refs from the AVAILABLE SERIES list${customOnly ? " (custom uploads only — do not use any other source)" : ', or "search:<query>" when the idea needs something not listed'}.
 - Proposals must be genuinely different angles (e.g. headline comparison, relative ratio, risk/drawdown, macro driver, league table).
-- Choose a range that fits the question (default 10Y for structural stories, 1Y–3Y for recent moves).`;
+- Choose a range that fits the question (default 10Y for structural stories, 1Y–3Y for recent moves).
+- When the idea is about "what happens after X", include an event-study (analog) proposal; when it asks if a level is "extreme/cheap/stretched", include a z-score or bands view; when one series plausibly leads another, include a shifted lead/lag view.
+EVENT LIBRARY (use these exact dates for event studies):
+${eventCatalogText()}`;
   const user = `TODAY: ${new Date().toISOString().slice(0, 10)}\nIDEA: ${idea}\n\nAVAILABLE SERIES (source:code | name | region | unit | freq):\n${customList}${customList && list ? "\n" : ""}${list || "(none)"}`;
   const { data, usage } = await structured(PLANNER_MODEL, system, user, PlanZ, "medium");
   return { thesis: data.thesis, proposals: data.proposals, usage };
@@ -112,26 +126,28 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
       const hit = hits.find((h) => h.source === "Yahoo" && /INDEX/.test(h.detail)) ?? hits.find((h) => h.source === "Yahoo" && /ETF/.test(h.detail)) ?? hits[0];
       if (!hit) { warnings.push(`No data found for "${code}".`); continue; }
       warnings.push(`"${code}" matched to ${hit.label} (${hit.code}).`);
-      series.push({ id, source: hit.source, code: hit.code, label: s.label || hit.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert });
+      series.push({ id, source: hit.source, code: hit.code, label: s.label || hit.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert, shift: s.shift ? Math.max(-24, Math.min(24, s.shift)) : undefined });
     } else if (prefix === "Custom") {
       if (!custom.some((d) => d.name === code)) { warnings.push(`Custom dataset "${code}" not found.`); continue; }
-      series.push({ id, source: "Custom", code, label: s.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert });
+      series.push({ id, source: "Custom", code, label: s.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert, shift: s.shift ? Math.max(-24, Math.min(24, s.shift)) : undefined });
     } else {
       const source = prefix === "FRED" ? "FRED" : "Yahoo";
-      series.push({ id, source, code, label: s.label || lookup(code)?.label || code, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert });
+      series.push({ id, source, code, label: s.label || lookup(code)?.label || code, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert, shift: s.shift ? Math.max(-24, Math.min(24, s.shift)) : undefined });
     }
   }
   // Derived refs are indexes into the model's series list; ids are `s${index+1}`, so resolve by id.
   const idAt = (k: number) => series.find((x) => x.id === `s${k + 1}`)?.id;
   const derived = out.derived
     .filter((d) => idAt(d.a) && idAt(d.b) && d.a !== d.b)
-    .map((d, i) => ({ id: `d${i + 1}`, label: d.label, op: d.op, a: idAt(d.a)!, b: idAt(d.b)!, axis: d.axis }));
+    .map((d, i) => ({ id: `d${i + 1}`, label: d.label, op: d.op, window: d.op === "corr" ? Math.min(60, Math.max(3, d.window || 12)) : undefined, a: idAt(d.a)!, b: idAt(d.b)!, axis: d.axis }));
   return {
     config: {
       title: out.title, chartType: out.chartType, series, derived, range: out.range, start: /^\d{4}-\d{2}-\d{2}$/.test(out.start) ? out.start : undefined, transform: out.transform,
       currency: out.currency, snapshotMetric: out.snapshotMetric,
-      options: { recessions: out.recessions, endLabels: true, logScale: false, legend: "top", gridlines: true },
+      options: { recessions: out.recessions, endLabels: out.chartType !== "analog" && out.chartType !== "seasonal", logScale: false, legend: "top", gridlines: true, bands: out.bands },
       annotations: [],
+      events: out.chartType === "analog" ? out.events.filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date)).slice(0, 10) : undefined,
+      eventWindow: out.chartType === "analog" ? Math.min(60, Math.max(1, out.eventWindow || 12)) : undefined,
     },
     warnings,
   };
@@ -142,8 +158,9 @@ export function fromConfig(c: ChartConfig): ChartOut {
   return {
     title: c.title, chartType: c.chartType, range: c.range, start: c.start ?? "", transform: c.transform, currency: c.currency,
     snapshotMetric: c.snapshotMetric ?? "total_return", recessions: c.options.recessions,
-    series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden, invert: !!s.invert })),
-    derived: c.derived.map((d) => ({ label: d.label, op: d.op, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
+    series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden, invert: !!s.invert, shift: s.shift ?? 0 })),
+    derived: c.derived.map((d) => ({ label: d.label, op: d.op, window: d.window ?? 0, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
+    bands: !!c.options.bands, events: c.events ?? [], eventWindow: c.eventWindow ?? 0,
   };
 }
 
@@ -156,7 +173,7 @@ const CommentaryZ = z.object({
     facts: z.array(z.string()).describe("IDs of the facts this sentence relies on, e.g. ['F1','F3']"),
   })),
   annotations: z.array(z.object({ date: z.string().describe("YYYY-MM-DD, must be inside the chart window"), label: z.string().describe("≤ 4 words") })),
-  followUps: z.array(z.string()).describe("3 short follow-up edits (≤ 8 words) that this tool can actually do with market/FRED series: add or swap a market, change window, show ratio or drawdown, add a macro driver on the right axis, switch to USD, rank as bars. Ratios only between two prices/indices, never price vs a yield. Never fundamentals, sector weights, earnings or rolling windows."),
+  followUps: z.array(z.string()).describe("3 short follow-up edits (≤ 8 words) that this tool can actually do with market/FRED series: add or swap a market, change window, show ratio or drawdown, add a macro driver on the right axis, switch to USD, rank as bars. Also possible: rolling correlation, z-score vs history, ±σ bands, shift a leading series forward N months, event study after dated events, seasonality vs history. Ratios only between two prices/indices, never price vs a yield. Never fundamentals, sector weights or earnings."),
 });
 
 export async function analyse(built: BuiltChart, idea: string) {
@@ -186,24 +203,101 @@ Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses
   return { commentary, annotations, usage };
 }
 
-// ── Refiner: chat message → new config ───────────────────────────────────────
+// ── Chart copilot: chat message → answer and/or edit, with full context ─────
 
 const RefineZ = z.object({
-  reply: z.string().describe("One short plain sentence (≤ 20 words) saying what changed, e.g. 'Added Nikkei 225 and DAX; window now starts Jan 2020.'"),
-  chart: ChartZ,
-  headline: z.string().describe("New headline if the user asked to retitle, otherwise empty string"),
+  intent: z.enum(["edit", "answer", "both"]).describe("edit = change the chart; answer = a question about the chart/data, leave the chart unchanged; both = answer and also change it"),
+  reply: z.string().describe("≤ 25 words. For edits, say what changed concretely (e.g. 'Added Nikkei 225 in USD; window now starts Jan 2020.'). For answers, a one-line lead-in."),
+  answer: z.string().describe("For answer/both: 2–4 sentences an analyst can paste, using only numbers from FACTS and citing them inline like [F3]. Say plainly when the data shown cannot answer it and suggest the chart that would. Empty string for pure edits."),
+  chart: ChartZ.describe("The full chart spec after the edit. For intent=answer return the CURRENT CHART unchanged."),
+  headline: z.string().describe("New exhibit headline if the user asked to retitle or the message changes the story, sentence case; otherwise empty string"),
+  annotations: z.object({
+    mode: z.enum(["keep", "replace", "clear"]),
+    items: z.array(z.object({ date: z.string().describe("YYYY-MM-DD inside the window"), label: z.string().describe("≤ 4 words") })),
+  }).describe("Callouts on the chart. 'replace' when the user asks to mark/label/annotate events; 'clear' to remove them; otherwise 'keep'"),
+  suggestions: z.array(z.string()).describe("2–3 next steps (≤ 8 words) this tool can do, tailored to the conversation so far"),
 });
 
-export async function refine(config: ChartConfig, message: string, custom: CustomDataset[]) {
-  const cands = retrieve(`${message} ${config.series.map((s) => s.label).join(" ")}`, 30);
-  const system = `You edit an existing chart specification for a sell-side analyst. Apply the request precisely and change nothing else.
+export interface ChatTurn { role: "user" | "ai"; text: string }
+export interface RefineContext {
+  idea: string;
+  headline: string;
+  commentary: Commentary | null;
+  history: ChatTurn[];
+  current: BuiltChart;     // rebuilt server-side from the config, so facts are authoritative
+}
+
+export async function refine(config: ChartConfig, message: string, custom: CustomDataset[], ctx: RefineContext) {
+  const cands = retrieve(`${message} ${ctx.idea} ${config.series.map((s) => s.label).join(" ")}`, 36);
+  const b = ctx.current;
+  const statsLine = b.stats.map((x) => `${x.label}: ${x.firstDate}→${x.lastDate}, chg ${x.change.toFixed(1)}${x.cagr != null ? `, CAGR ${x.cagr.toFixed(1)}%` : ""}${x.vol != null ? `, vol ${x.vol.toFixed(1)}%` : ""}${x.maxDrawdown != null ? `, MDD ${x.maxDrawdown.toFixed(1)}%` : ""}, high ${num(x.high)} (${x.highDate}), low ${num(x.low)} (${x.lowDate})`).join("\n");
+  const system = `You are the analyst's charting copilot on a sell-side research desk. The analyst is looking at one exhibit and talking to you about it.
+You can (a) answer questions about what the chart shows, grounded only in the FACTS and STATS below, and/or (b) edit the chart spec. Decide which from the message: questions ("why…", "what does…", "is…", "how much…") are answers; instructions are edits; "show me whether…" is usually both.
+Resolve references using the CONVERSATION ("it", "that one", "the second series", "undo the yen", "go back to 10 years"). Keep every part of the spec the user did not ask to change — series order, labels, axes, colours-by-order, transform, window.
 ${CRAFT}
-Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else.`;
-  const user = `TODAY: ${new Date().toISOString().slice(0, 10)}\nCURRENT CHART:\n${JSON.stringify(fromConfig(config))}\n\nREQUEST: ${message}\n\nAVAILABLE SERIES:\n${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Custom:${d.name}`).join("\n")}` : ""}`;
-  const { data, usage } = await structured(PLANNER_MODEL, system, user, RefineZ, "medium");
-  const { config: next, warnings } = await toConfig(data.chart, custom);
-  next.options = { ...config.options, recessions: data.chart.recessions };
-  return { config: next, reply: data.reply, headline: data.headline.trim(), warnings, usage };
+Editing rules:
+- Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else (single stocks, other countries' indices).
+- Adding a non-US market to a USD comparison: keep currency USD. Mixing a price with a yield: put the yield on the right axis, never rebase it.
+- If a request cannot be done with market/FRED data (e.g. earnings estimates, fund flows, positioning), say so in reply and propose the closest proxy that exists; do not invent tickers.
+EVENT LIBRARY for event studies (use these exact dates when relevant):
+${eventCatalogText()}`;
+  const user = `TODAY: ${new Date().toISOString().slice(0, 10)}
+ORIGINAL IDEA: ${ctx.idea || "(none)"}
+EXHIBIT HEADLINE: ${ctx.headline || config.title}
+SUBTITLE: ${b.subtitle}
+CURRENT CHART SPEC:
+${JSON.stringify(fromConfig(config))}
+ANNOTATIONS ON CHART: ${config.annotations.length ? config.annotations.map((x) => `${x.date} "${x.label}"`).join("; ") : "none"}
+CURRENT TAKEAWAYS: ${ctx.commentary?.bullets.map((x) => x.text).join(" | ") || "none"}
+FACTS (computed from the live data shown):
+${b.facts.map((f) => `${f.id}: ${f.text}`).join("\n") || "none"}
+STATS:
+${statsLine || "none"}
+DATA WARNINGS: ${b.warnings.join(" ") || "none"}
+CONVERSATION SO FAR:
+${ctx.history.slice(-10).map((t) => `${t.role === "user" ? "Analyst" : "You"}: ${t.text}`).join("\n") || "(first message)"}
+
+ANALYST NOW SAYS: ${message}
+
+AVAILABLE SERIES:
+${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Custom:${d.name}`).join("\n")}` : ""}`;
+  const { data, usage } = await structured(WRITER_MODEL, system, user, RefineZ, "low", 6000);
+  const intent = data.intent;
+  let next = config, warnings: string[] = [];
+  if (intent !== "answer") {
+    const r = await toConfig(data.chart, custom);
+    next = r.config; warnings = r.warnings;
+    next.options = { ...config.options, recessions: data.chart.recessions, bands: data.chart.bands,
+      endLabels: next.chartType === "analog" || next.chartType === "seasonal" ? false : config.options.endLabels };
+  }
+  return { config: next, intent, reply: data.reply, answer: data.answer.trim(), headline: data.headline.trim(), annotations: data.annotations,
+    suggestions: data.suggestions.slice(0, 3), warnings, usage };
+}
+
+const num = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+
+// Human-readable list of what an edit changed (shown as chips under the copilot's reply).
+export function describeChange(a: ChartConfig, b: ChartConfig): string[] {
+  const out: string[] = [];
+  const key = (s: SeriesDef) => `${s.source}:${s.code}`;
+  const ak = new Set(a.series.filter((s) => !s.hidden).map(key)), bk = new Set(b.series.filter((s) => !s.hidden).map(key));
+  for (const s of b.series) if (!s.hidden && !ak.has(key(s))) out.push(`+ ${s.label}`);
+  for (const s of a.series) if (!s.hidden && !bk.has(key(s))) out.push(`− ${s.label}`);
+  for (const d of b.derived) if (!a.derived.some((x) => x.label === d.label)) out.push(`+ ${d.label}`);
+  for (const d of a.derived) if (!b.derived.some((x) => x.label === d.label)) out.push(`− ${d.label}`);
+  if (a.chartType !== b.chartType) out.push(`Type: ${b.chartType}`);
+  if (a.transform !== b.transform) out.push(`View: ${b.transform}`);
+  if (a.range !== b.range || a.start !== b.start) out.push(b.start ? `Since ${b.start.slice(0, 7)}` : `Window: ${b.range}`);
+  if (a.currency !== b.currency) out.push(b.currency === "USD" ? "In USD" : "Local currency");
+  for (const s of b.series) {
+    const o = a.series.find((x) => key(x) === key(s));
+    if (o && o.axis !== s.axis) out.push(`${s.label} → ${s.axis} axis`);
+    if (o && !!o.invert !== !!s.invert) out.push(`${s.label} ${s.invert ? "inverted" : "upright"}`);
+    if (o && (o.shift ?? 0) !== (s.shift ?? 0)) out.push(`${s.label} shifted ${s.shift ?? 0}m`);
+  }
+  if (!!a.options.recessions !== !!b.options.recessions) out.push(b.options.recessions ? "Recession shading" : "No shading");
+  if (!!a.options.bands !== !!b.options.bands) out.push(b.options.bands ? "±σ bands" : "No bands");
+  return out.slice(0, 6);
 }
 
 // ── Flow / logic maps ─────────────────────────────────────────────────────────
