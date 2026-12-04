@@ -151,7 +151,7 @@ const CommentaryZ = z.object({
     facts: z.array(z.string()).describe("IDs of the facts this sentence relies on, e.g. ['F1','F3']"),
   })),
   annotations: z.array(z.object({ date: z.string().describe("YYYY-MM-DD, must be inside the chart window"), label: z.string().describe("≤ 4 words") })),
-  followUps: z.array(z.string()).describe("3 short follow-up chart requests that would deepen the argument"),
+  followUps: z.array(z.string()).describe("3 short follow-up edits (≤ 8 words) that this tool can actually do with market/FRED series: add or swap a market, change window, show ratio or drawdown, add a macro driver on the right axis, switch to USD, rank as bars. Never fundamentals, sector weights, earnings or rolling windows."),
 });
 
 export async function analyse(built: BuiltChart, idea: string) {

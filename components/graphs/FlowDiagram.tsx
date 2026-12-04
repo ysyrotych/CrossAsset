@@ -2,7 +2,7 @@
 
 import { forwardRef, useMemo } from "react";
 import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
-import { edgePath, layoutFlow } from "@/lib/graphs/layout";
+import { layoutFlow, routeEdges } from "@/lib/graphs/layout";
 import type { Branding, FlowSpec } from "@/lib/graphs/types";
 
 const FONT = "var(--font-sans), 'Helvetica Neue', Arial, sans-serif";
@@ -56,12 +56,12 @@ function wrap(text: string, max: number): string[] {
 
 function Graph({ spec }: { spec: FlowSpec }) {
   const lay = useMemo(() => layoutFlow(spec), [spec]);
-  const byId = new Map(lay.nodes.map((n) => [n.id, n]));
   const tb = spec.orientation === "TB";
+  const routes = useMemo(() => routeEdges(lay, spec.edges, tb), [lay, spec.edges, tb]);
   const kinds = [...new Set(spec.edges.map((e) => e.kind))];
   return (
     <>
-      <svg viewBox={`-8 -40 ${lay.width + 16} ${lay.height + 52}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <svg viewBox={`-8 -10 ${lay.width + 16} ${lay.height + 20}`} style={{ width: "100%", height: "auto", display: "block" }}>
         <defs>
           {Object.entries(EDGE).map(([k, v]) => (
             <marker key={k} id={`arr-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -76,22 +76,10 @@ function Graph({ spec }: { spec: FlowSpec }) {
           </g>
         ))}
         {spec.edges.map((e, i) => {
-          const a = byId.get(e.from), b = byId.get(e.to);
-          if (!a || !b) return null;
-          const { d, mx, my } = edgePath(a, b, tb);
+          const r = routes[i];
+          if (!r) return null;
           const st = EDGE[e.kind] ?? EDGE.flow;
-          const lw = e.label ? e.label.length * 5.6 + 12 : 0;
-          return (
-            <g key={i}>
-              <path d={d} fill="none" stroke={st.stroke} strokeWidth={1.6} strokeDasharray={st.dash} markerEnd={`url(#arr-${e.kind in EDGE ? e.kind : "flow"})`} />
-              {e.label && (
-                <g>
-                  <rect x={mx - lw / 2} y={my - 9} width={lw} height={18} rx={9} fill="#fff" stroke={st.stroke} strokeOpacity={0.35} />
-                  <text x={mx} y={my + 3.5} fontSize={10} textAnchor="middle" fill={st.stroke} fontWeight={600} fontFamily={FONT}>{e.label}</text>
-                </g>
-              )}
-            </g>
-          );
+          return <path key={i} d={r.d} fill="none" stroke={st.stroke} strokeWidth={1.6} strokeOpacity={0.9} strokeDasharray={st.dash} markerEnd={`url(#arr-${e.kind in EDGE ? e.kind : "flow"})`} />;
         })}
         {lay.nodes.map((n) => {
           const c = NODE[n.kind] ?? NODE.actor;
@@ -104,6 +92,17 @@ function Graph({ spec }: { spec: FlowSpec }) {
                 <text key={i} x={n.x + n.w / 2} y={cy + i * 13} textAnchor="middle" fontSize={12} fontWeight={700} fill={c.text} fontFamily={FONT}>{ln}</text>
               ))}
               {n.sub && <text x={n.x + n.w / 2} y={n.y + n.h - 12} textAnchor="middle" fontSize={10.5} fill={c.sub} fontFamily={FONT}>{n.sub.length > 30 ? n.sub.slice(0, 29) + "…" : n.sub}</text>}
+            </g>
+          );
+        })}
+        {spec.edges.map((e, i) => {
+          const l = routes[i]?.label;
+          if (!l || !e.label) return null;
+          const st = EDGE[e.kind] ?? EDGE.flow;
+          return (
+            <g key={`l${i}`}>
+              <rect x={l.x - l.w / 2} y={l.y - 9} width={l.w} height={18} rx={9} fill="#fff" stroke={st.stroke} strokeOpacity={0.35} />
+              <text x={l.x} y={l.y + 3.5} fontSize={10} textAnchor="middle" fill={st.stroke} fontWeight={600} fontFamily={FONT}>{e.label}</text>
             </g>
           );
         })}

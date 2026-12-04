@@ -484,14 +484,15 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
 
                 <div className={`${card} p-4`}>
                   <div className={label}>Statistics</div>
-                  <table className="mt-2 w-full text-[11.5px]">
+                  <table className="mt-2 w-full table-fixed text-[11.5px] [&_td]:px-1 [&_th]:px-1">
+                    <colgroup><col className="w-[38%]" /><col /><col /><col /><col /></colgroup>
                     <thead><tr className="text-[#9ca3af]"><th className="text-left font-medium">Series</th><th className="text-right font-medium">Chg</th><th className="text-right font-medium">CAGR</th><th className="text-right font-medium">Vol</th><th className="text-right font-medium">MDD</th></tr></thead>
                     <tbody>
                       {built.stats.map((s, i) => {
                         const rate = ["%", "pp", "bp"].includes(visibleSeries.find((v) => v.id === s.id)?.unit ?? "") && !["rebase100", "pct_from_start"].includes(cfg.transform);
                         return (
                           <tr key={s.id} className="border-t border-[#f3f4f6]">
-                            <td className="py-1 pr-2"><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: st.palette[i % st.palette.length] }} />{s.label}</td>
+                            <td className="truncate py-1" title={s.label}><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: st.palette[i % st.palette.length] }} />{s.label}</td>
                             <td className="text-right tabular-nums">{rate ? `${s.change >= 0 ? "+" : ""}${(s.change * 100).toFixed(0)}bp` : `${s.change >= 0 ? "+" : ""}${s.change.toFixed(1)}%`}</td>
                             <td className="text-right tabular-nums">{s.cagr != null ? `${s.cagr.toFixed(1)}%` : "–"}</td>
                             <td className="text-right tabular-nums">{s.vol != null ? `${s.vol.toFixed(1)}%` : "–"}</td>

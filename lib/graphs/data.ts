@@ -253,6 +253,7 @@ export async function buildChart(config: ChartConfig, custom?: CustomDataset[]):
       pts = pts.map((p) => { const r = valueAtOrBefore(fxp, p.t); return r ? { t: p.t, v: (p.v * r) / div } : null; }).filter((p): p is Point => !!p);
       ccy = "USD";
       if (unit === "index") unit = "index (USD)";
+      s.label = s.label.replace(/\s*\((EUR|GBP|GBp|JPY|CHF|HKD|CNY|INR|KRW|TWD|AUD|CAD|BRL|local( ccy| currency)?)\)/i, " (USD)");
     }
     base.set(s.id, { def: s, pts, unit, ccy });
   }
@@ -426,7 +427,7 @@ function unitWord(u: string): string {
 
 // Sparkline preview for proposal cards (cheap: reuses cache).
 export async function previewSeries(config: ChartConfig, custom?: CustomDataset[]) {
-  const built = await buildChart({ ...config, options: { ...config.options, recessions: false } }, custom);
+  const built = await buildChart({ ...config, transform: config.chartType === "snapshot" ? "rebase100" : config.transform, options: { ...config.options, recessions: false } }, custom);
   const visible = built.series.filter((s) => s.points.length && !config.series.find((d) => d.id === s.id)?.hidden);
   return {
     built,

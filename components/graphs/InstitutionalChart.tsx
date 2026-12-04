@@ -96,7 +96,11 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
     const ann = cfg.annotations.flatMap((a) => {
       const t = Date.parse(`${a.date}T00:00:00Z`);
       const row = built.rows.find((r) => r.t === t);
-      const s = visible.find((v) => row?.[v.id] != null);
+      const named = visible.find((v) => {
+        const words = [v.label, v.code.replace("^", "")].join(" ").toLowerCase().split(/[\s/()]+/).filter((w) => w.length > 2 && !["index", "usd", "the"].includes(w));
+        return row?.[v.id] != null && words.some((w) => a.label.toLowerCase().includes(w));
+      });
+      const s = named ?? visible.find((v) => row?.[v.id] != null);
       return row && s ? [{ t, y: row[s.id] as number, s, label: a.label }] : [];
     });
     return (
