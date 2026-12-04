@@ -13,7 +13,7 @@ interface FigDef { id: string; render: string; chapter: string; num: string; tit
 
 const F = (k: string, label: string, hint?: string): Field => ({ k, label, hint });
 const FIGS: FigDef[] = [
-  { id: "cover", render: "cover", chapter: "Publication", num: "", title: "Article cover", kind: "cover", fields: [F("kicker", "Kicker"), F("title", "Title"), F("subtitle", "Subtitle"), F("date", "Date line", "e.g. December 2026"), F("photoPosition", "Photo focus", "e.g. 30% 45%")] },
+  { id: "cover", render: "cover", chapter: "Publication", num: "", title: "Article cover", kind: "cover", fields: [F("kicker", "Kicker"), F("title", "Title"), F("subtitle", "Subtitle"), F("date", "Date line", "e.g. December 2026")] },
   { id: "note", render: "note", chapter: "Publication", num: "", title: "Substack Note (promo, 4:5)", kind: "note", fields: [F("kicker", "Kicker"), F("line1", "Line 1"), F("line2", "Line 2"), F("footer", "Footer")] },
   { id: "f1", render: "f1", chapter: "1 · Diversification", num: "1", title: "Same allocation, different exposure", subtitle: "Two $100,000 portfolios, five holdings each at 20%", kind: "hypo", fields: [F("tech", "Tech tickers"), F("techLabels", "Tech names"), F("cross", "Cross-asset tickers"), F("crossLabels", "Cross-asset names")] },
   { id: "f2", render: "f2", chapter: "1 · Diversification", num: "2", title: "What correlation looks like", subtitle: "Identical axes; each dot is one day's pair of returns (standardized)", kind: "hypo", fields: [F("rhos", "Target ρ (3)", "0.9, 0, -0.9"), F("n", "Points per panel"), F("seed", "Random seed"), F("labels", "Panel titles")] },
@@ -83,7 +83,6 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState("");
   const [image, setImage] = useState<string | null>(null);
-  const [coverPhoto, setCoverPhoto] = useState<string | null>(null);
   const [view, setView] = useState<"figure" | "article">("figure");
   const [fmt, setFmt] = useLocal<"article" | "notes">("gb.ss.fmt", "article");
   const [busy, setBusy] = useState("");
@@ -124,7 +123,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
 
   const render = (d: FigDef) => {
     const oo = over[d.id] ?? {}, p = paramsOf(d);
-    if (d.render === "cover") return <Cover p={p} brand={branding} emp={emp} photo={coverPhoto} />;
+    if (d.render === "cover") return <Cover p={p} brand={branding} emp={emp} />;
     if (d.render === "note") return <NoteCard p={p} brand={branding} fig10={paramsOf(FIGS.find((x) => x.id === "f10")!)} />;
     const R = RENDER[d.render];
     return <Format.Provider value={fmt === "notes" ? { k: 1.28, tall: 1.3 } : { k: 1, tall: 1 }}><R p={p} title={oo.title ?? d.title} subtitle={oo.subtitle ?? d.subtitle ?? ""} note={oo.note ?? d.note ?? ""} num={oo.num ?? d.num} brand={branding} emp={emp} image={image} /></Format.Provider>;
@@ -248,12 +247,6 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
           {def.kind === "formula" && (
             <label className="block text-[11.5px] text-[#374151]">Preset
               <select className={input} value={paramsOf(def).preset} onChange={(e) => setP("preset", e.target.value)}>{FORMULAS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-            </label>
-          )}
-          {def.kind === "cover" && (
-            <label className="block text-[11.5px] text-[#374151]">Cover photo <span className="text-[#9ca3af]">· default: CC0 horse, Wikimedia Commons</span>
-              <input type="file" accept="image/*" className="mt-1 block w-full text-[12px]" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setCoverPhoto(String(r.result)); r.readAsDataURL(f); }} />
-              {coverPhoto && <button className="mt-1 text-[12px] text-[#2f6fde] hover:underline" onClick={() => setCoverPhoto(null)}>Use the default photo</button>}
             </label>
           )}
           {def.kind === "image" && (

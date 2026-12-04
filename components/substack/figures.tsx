@@ -795,10 +795,9 @@ function FormulaFig({ p, ...f }: FigProps) {
 }
 
 // ── Cover & Note ───────────────────────────────────────────────────────────
-export const COVER_PHOTO = { src: "/substack/cover-horse.jpg", credit: "Photo: Wikimedia Commons (CC0)" };
 const COVER_TICKERS = ["NVDA", "AMD", "AVGO", "MSFT", "META"];
 const COVER_FALLBACK = [[1, .66, .64, .60, .51], [.66, 1, .57, .49, .44], [.64, .57, 1, .52, .43], [.60, .49, .52, 1, .56], [.51, .44, .43, .56, 1]];
-export function Cover({ p, brand, emp }: { p: Params; brand: Brand; emp: Empirical | null; photo?: string | null }) {
+export function Cover({ p, brand, emp }: { p: Params; brand: Brand; emp: Empirical | null }) {
   const navy = "#0b1f3f";
   const serif = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif";
   const m = emp?.techCorr?.length === 5 ? emp.techCorr : COVER_FALLBACK;
