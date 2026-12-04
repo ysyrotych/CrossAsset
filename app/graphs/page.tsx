@@ -1,892 +1,801 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
-import AppShell from "@/components/layout/AppShell";
-import ChartRenderer from "@/components/graphs/ChartRenderer";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import InstitutionalChart from "@/components/graphs/InstitutionalChart";
+import ExcelChart, { type ExcelType } from "@/components/graphs/ExcelChart";
 import FlowDiagram from "@/components/graphs/FlowDiagram";
-import ExcelChart from "@/components/graphs/ExcelChart";
-import { STYLES, CHART_TYPE_LABELS } from "@/lib/graphs/formatting";
+import { STYLES } from "@/lib/graphs/styles";
+import { copyPNG, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
-  ChartProposal, ChartSpec, HouseStyle, DataSource, FlowDiagramSpec,
-  ExcelChartSpec, BrandingOptions, ResearchRequest, DataSeriesRequest,
+  Branding, BuiltChart, ChartConfig, ChartType, Commentary, CustomDataset, FlowKind, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
 } from "@/lib/graphs/types";
 
-// ── Default branding ──────────────────────────────────────────────────────────
+// ── Shared bits ──────────────────────────────────────────────────────────────
 
-const DEFAULT_BRANDING: BrandingOptions = {
-  show_footer: true,
-  author_name: "Yulian Syrotych",
-  firm_name: "CrossAsset",
-  tagline: "Yulian Syrotych × CrossAsset",
-  show_logo: true,
-};
+interface Usage { model: string; input: number; output: number; usd: number }
+type Tab = "studio" | "excel" | "flows";
 
-// ── Source toggle ─────────────────────────────────────────────────────────────
-
-const ALL_SOURCES: { id: DataSource; label: string }[] = [
-  { id: "FRED", label: "FRED" },
-  { id: "YahooFinance", label: "Yahoo Finance" },
-  { id: "BLS", label: "BLS" },
-  { id: "BEA", label: "BEA" },
-  { id: "Finnhub", label: "Finnhub" },
-  { id: "Custom", label: "Custom Data" },
+const RANGES: Range[] = ["6M", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"];
+const TRANSFORMS: { id: Transform; label: string }[] = [
+  { id: "level", label: "Level" }, { id: "rebase100", label: "Rebased = 100" }, { id: "pct_from_start", label: "% change" },
+  { id: "yoy", label: "YoY" }, { id: "drawdown", label: "Drawdown" },
+];
+const CHART_TYPES: { id: ChartType; label: string }[] = [
+  { id: "line", label: "Line" }, { id: "area", label: "Area" }, { id: "bar", label: "Bar" }, { id: "combo", label: "Combo" },
+  { id: "scatter", label: "Scatter" }, { id: "snapshot", label: "Ranking" },
+];
+const EXAMPLES = [
+  "S&P 500 vs European stocks over the last 10 years in dollar terms",
+  "Is the yield curve still signalling a recession?",
+  "How have high-yield spreads behaved vs the VIX since 2020?",
+  "Which major equity markets did best this year?",
+  "Gold vs real yields — has the relationship broken?",
+  "Semiconductors vs software performance since ChatGPT",
 ];
 
-// ── House style labels ────────────────────────────────────────────────────────
-
-const STYLE_OPTIONS = Object.entries(STYLES).map(([k, v]) => ({ id: k as HouseStyle, label: v.name }));
-
-// ── Flow diagram type options ─────────────────────────────────────────────────
-
-const FLOW_TYPES: { id: FlowDiagramSpec["diagram_type"]; label: string }[] = [
-  { id: "business_model", label: "Business Model" },
-  { id: "supply_chain", label: "Supply Chain" },
-  { id: "decision_tree", label: "Decision Tree" },
-  { id: "org_chart", label: "Org Chart" },
-  { id: "market_map", label: "Market Map" },
-  { id: "process_flow", label: "Process Flow" },
-];
-
-// ── Main page ─────────────────────────────────────────────────────────────────
-
-export default function GraphBuilderPage() {
-  const [tab, setTab] = useState<"studio" | "excel" | "flows">("studio");
-
-  return (
-    <AppShell>
-      <div className="p-6 max-w-[1400px] mx-auto">
-        {/* Header */}
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-[var(--ca-text)] tracking-tight">Graph Builder</h1>
-          <p className="text-sm text-[var(--ca-text-2)] mt-1">
-            Institutional-quality charts powered by AI · Goldman Sachs & JPMorgan formatting standards
-          </p>
-        </div>
-
-        {/* Tab bar */}
-        <div className="flex gap-1 mb-6 border-b border-[var(--ca-border)]">
-          {[
-            { id: "studio", label: "AI Chart Studio" },
-            { id: "excel", label: "Excel-Style Charts" },
-            { id: "flows", label: "Logic Maps & Flows" },
-          ].map(({ id, label }) => (
-            <button
-              key={id}
-              onClick={() => setTab(id as typeof tab)}
-              className={[
-                "px-5 py-2.5 text-[13px] font-medium border-b-2 transition-all -mb-px",
-                tab === id
-                  ? "border-[var(--ca-accent)] text-[var(--ca-text)]"
-                  : "border-transparent text-[var(--ca-text-2)] hover:text-[var(--ca-text)]",
-              ].join(" ")}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab === "studio" && <AIStudio />}
-        {tab === "excel" && <ExcelTab />}
-        {tab === "flows" && <FlowsTab />}
-      </div>
-    </AppShell>
-  );
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+  return j as T;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TAB 1: AI Chart Studio
-// ═══════════════════════════════════════════════════════════════════════════════
+function useLocal<T>(key: string, init: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(init);
+  // Hydrate from localStorage after mount (server render has no storage).
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { try { const s = localStorage.getItem(key); if (s) setV(JSON.parse(s)); } catch { /* ignore */ } }, [key]);
+  return [v, (nv: T) => { setV(nv); try { localStorage.setItem(key, JSON.stringify(nv)); } catch { /* ignore */ } }];
+}
 
-function AIStudio() {
-  const [idea, setIdea] = useState("");
-  const [sources, setSources] = useState<DataSource[]>(["FRED", "YahooFinance"]);
-  const [style, setStyle] = useState<HouseStyle>("crossasset");
-  const [branding, setBranding] = useState<BrandingOptions>(DEFAULT_BRANDING);
-  const [loading, setLoading] = useState<"idle" | "parsing" | "building">("idle");
-  const [phase, setPhase] = useState("");
-  const [proposals, setProposals] = useState<ChartProposal[]>([]);
-  const [thesis, setThesis] = useState("");
-  const [selected, setSelected] = useState<ChartProposal | null>(null);
-  const [chartSpec, setChartSpec] = useState<ChartSpec | null>(null);
-  const [error, setError] = useState("");
-  const [chat, setChat] = useState("");
-  const [chatMessages, setChatMessages] = useState<{ role: "user" | "ai"; text: string }[]>([]);
-  const [customData, setCustomData] = useState<{ name: string; rows: { date: string; value: number }[] }[]>([]);
-  const fileRef = useRef<HTMLInputElement>(null);
+const card = "bg-white border border-[#e5e7eb] rounded-xl";
+const label = "text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6b7280]";
+const btn = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 h-8 text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
+const btnPrimary = `${btn} bg-[#0c1b38] text-white hover:bg-[#1a2d55]`;
+const btnGhost = `${btn} border border-[#e5e7eb] bg-white text-[#0c1b38] hover:bg-[#f3f4f6]`;
 
-  const toggleSource = (s: DataSource) => {
-    setSources((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
-  };
-
-  // Phase 1: Parse idea → proposals
-  const parseIdea = async () => {
-    if (!idea.trim()) return;
-    setError("");
-    setLoading("parsing");
-    setPhase("Parsing research idea…");
-    setProposals([]);
-    setSelected(null);
-    setChartSpec(null);
-
-    try {
-      const r = await fetch("/api/graphs/idea", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idea, enabled_sources: sources, house_style: style }),
-      });
-      const json = await r.json() as { proposals?: ChartProposal[]; thesis_summary?: string; error?: string };
-      if (!r.ok || json.error) throw new Error(json.error ?? "Failed");
-      setThesis(json.thesis_summary ?? "");
-      setProposals(json.proposals ?? []);
-      setPhase("Select a chart concept below");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading("idle");
-    }
-  };
-
-  // Phase 2: Build selected chart
-  const buildChart = useCallback(async (proposal: ChartProposal) => {
-    setSelected(proposal);
-    setChartSpec(null);
-    setLoading("building");
-    setPhase(`Fetching data & analyzing "${proposal.title}"…`);
-
-    try {
-      const req: ResearchRequest = {
-        proposal,
-        house_style: style,
-        branding,
-        custom_data: customData,
-      };
-      const r = await fetch("/api/graphs/research", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(req),
-      });
-      const json = await r.json() as { chart_spec?: ChartSpec; error?: string };
-      if (!r.ok || json.error) throw new Error(json.error ?? "Failed");
-      setChartSpec(json.chart_spec ?? null);
-      setPhase("Chart ready");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading("idle");
-    }
-  }, [style, branding, customData]);
-
-  // Chat refinement
-  const sendChat = async () => {
-    if (!chat.trim() || !selected) return;
-    const userMsg = chat.trim();
-    setChat("");
-    setChatMessages((prev) => [...prev, { role: "user", text: userMsg }]);
-
-    try {
-      const r = await fetch("/api/graphs/research", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          proposal: selected,
-          house_style: style,
-          branding,
-          custom_data: customData,
-          user_feedback: userMsg,
-        } satisfies ResearchRequest),
-      });
-      const json = await r.json() as { chart_spec?: ChartSpec };
-      if (json.chart_spec) {
-        setChartSpec(json.chart_spec);
-        setChatMessages((prev) => [...prev, { role: "ai", text: "Chart updated based on your feedback." }]);
-      }
-    } catch {
-      setChatMessages((prev) => [...prev, { role: "ai", text: "Failed to refine chart." }]);
-    }
-  };
-
-  // Export
-  const exportChart = async (format: "excel" | "code") => {
-    if (!chartSpec) return;
-    const r = await fetch("/api/graphs/export", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chart_spec: chartSpec, format }),
-    });
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = format === "code" ? `chart_${chartSpec.exhibit_number}.tsx` : `${chartSpec.final_title.replace(/[^a-z0-9]/gi, "_")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  // Custom file upload (CSV)
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const text = ev.target?.result as string;
-      const lines = text.trim().split("\n");
-      if (lines.length < 2) return;
-      const headers = lines[0].split(",").map((h) => h.trim());
-      const dateIdx = headers.findIndex((h) => h.toLowerCase().includes("date") || h.toLowerCase() === "period");
-      if (dateIdx < 0) return;
-      for (let col = 0; col < headers.length; col++) {
-        if (col === dateIdx) continue;
-        const name = headers[col];
-        const rows = lines.slice(1).map((line) => {
-          const cells = line.split(",");
-          return { date: (cells[dateIdx] ?? "").trim(), value: parseFloat((cells[col] ?? "0").trim()) };
-        }).filter((r) => r.date && !isNaN(r.value));
-        if (rows.length > 0) {
-          setCustomData((prev) => [...prev.filter((d) => d.name !== name), { name, rows }]);
-        }
-      }
-    };
-    reader.readAsText(file);
-  };
-
+function Seg<T extends string>({ value, options, onChange, size = "sm" }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; size?: "sm" | "xs" }) {
   return (
-    <div className="grid grid-cols-[380px,1fr] gap-6">
-      {/* ── Left panel ── */}
-      <div className="space-y-5">
-        {/* Idea input */}
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-          <label className="block text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest mb-2">
-            Research Idea / Thesis
-          </label>
-          <textarea
-            value={idea}
-            onChange={(e) => setIdea(e.target.value)}
-            placeholder="e.g. The yield curve inversion predicts recession within 18 months. Show the relationship between the 2Y-10Y spread and subsequent GDP growth."
-            className="w-full text-sm border border-[var(--ca-border)] rounded-lg p-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/30 bg-[var(--ca-bg)]"
-            rows={5}
-          />
-          <button
-            onClick={parseIdea}
-            disabled={loading !== "idle" || !idea.trim()}
-            className="mt-3 w-full py-2.5 bg-[var(--ca-accent)] text-white text-sm font-semibold rounded-lg hover:opacity-90 transition disabled:opacity-40"
-          >
-            {loading === "parsing" ? "Analyzing…" : "Propose Charts"}
-          </button>
-        </div>
-
-        {/* Data sources */}
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-          <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest mb-3">Data Sources</p>
-          <div className="flex flex-wrap gap-2">
-            {ALL_SOURCES.map(({ id, label }) => (
-              <button
-                key={id}
-                onClick={() => toggleSource(id)}
-                className={[
-                  "px-2.5 py-1 text-xs rounded-md border font-medium transition",
-                  sources.includes(id)
-                    ? "bg-[var(--ca-accent)] text-white border-[var(--ca-accent)]"
-                    : "bg-transparent text-[var(--ca-text-2)] border-[var(--ca-border)] hover:border-[var(--ca-text-2)]",
-                ].join(" ")}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Custom upload */}
-          <div className="mt-3 pt-3 border-t border-[var(--ca-border)]">
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="text-xs text-blue-600 underline"
-            >
-              Upload custom CSV data
-            </button>
-            <input ref={fileRef} type="file" accept=".csv" onChange={handleFile} className="hidden" />
-            {customData.length > 0 && (
-              <div className="mt-2 space-y-1">
-                {customData.map((d) => (
-                  <div key={d.name} className="flex items-center gap-2 text-xs text-[var(--ca-text-2)]">
-                    <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
-                    {d.name} ({d.rows.length} rows)
-                    <button onClick={() => setCustomData((p) => p.filter((x) => x.name !== d.name))} className="text-red-400 ml-auto">×</button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* House style */}
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-          <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest mb-3">House Style</p>
-          <div className="grid grid-cols-2 gap-2">
-            {STYLE_OPTIONS.map(({ id, label }) => (
-              <button
-                key={id}
-                onClick={() => setStyle(id)}
-                className={[
-                  "px-3 py-2 text-xs rounded-lg border font-medium text-left transition",
-                  style === id
-                    ? "bg-[var(--ca-accent)] text-white border-[var(--ca-accent)]"
-                    : "bg-transparent text-[var(--ca-text-2)] border-[var(--ca-border)] hover:border-[var(--ca-text-2)]",
-                ].join(" ")}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Branding */}
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-          <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest mb-3">Branding</p>
-          <label className="flex items-center gap-2 cursor-pointer mb-2">
-            <input
-              type="checkbox"
-              checked={branding.show_footer}
-              onChange={(e) => setBranding((b) => ({ ...b, show_footer: e.target.checked }))}
-              className="rounded"
-            />
-            <span className="text-xs text-[var(--ca-text-2)]">Show footer</span>
-          </label>
-          <input
-            type="text"
-            value={branding.tagline}
-            onChange={(e) => setBranding((b) => ({ ...b, tagline: e.target.value }))}
-            className="w-full text-xs border border-[var(--ca-border)] rounded px-2 py-1.5 bg-[var(--ca-bg)] focus:outline-none"
-            placeholder="Yulian Syrotych × CrossAsset"
-          />
-        </div>
-      </div>
-
-      {/* ── Right panel ── */}
-      <div className="space-y-5">
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">{error}</div>
-        )}
-
-        {/* Thesis summary */}
-        {thesis && (
-          <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
-            <p className="text-xs font-semibold text-blue-900 uppercase tracking-widest mb-1">Thesis</p>
-            <p className="text-sm text-blue-900 leading-relaxed">{thesis}</p>
-          </div>
-        )}
-
-        {/* Progress */}
-        {loading !== "idle" && (
-          <div className="flex items-center gap-3 bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            <span className="text-sm text-[var(--ca-text-2)]">{phase}</span>
-          </div>
-        )}
-
-        {/* Proposals */}
-        {proposals.length > 0 && !chartSpec && (
-          <div>
-            <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest mb-3">Chart Proposals — Select One</p>
-            <div className="grid grid-cols-1 gap-3">
-              {proposals.map((p) => (
-                <ProposalCard
-                  key={p.id}
-                  proposal={p}
-                  selected={selected?.id === p.id}
-                  loading={loading === "building" && selected?.id === p.id}
-                  onClick={() => buildChart(p)}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Chart output */}
-        {chartSpec && (
-          <div>
-            {/* Back button */}
-            <button
-              onClick={() => { setChartSpec(null); setSelected(null); }}
-              className="text-xs text-[var(--ca-text-2)] hover:text-[var(--ca-text)] mb-4 flex items-center gap-1"
-            >
-              ← Back to proposals
-            </button>
-
-            {/* The chart */}
-            <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-5">
-              <ChartRenderer spec={chartSpec} height={340} />
-            </div>
-
-            {/* Export actions */}
-            <div className="mt-3 flex gap-2">
-              <button
-                onClick={() => exportChart("excel")}
-                className="px-3 py-1.5 text-xs border border-[var(--ca-border)] rounded-lg text-[var(--ca-text-2)] hover:border-green-600 hover:text-green-700 transition"
-              >
-                Export CSV (Excel)
-              </button>
-              <button
-                onClick={() => exportChart("code")}
-                className="px-3 py-1.5 text-xs border border-[var(--ca-border)] rounded-lg text-[var(--ca-text-2)] hover:border-blue-600 hover:text-blue-700 transition"
-              >
-                Export Code (.tsx)
-              </button>
-            </div>
-
-            {/* Chat refinement */}
-            <div className="mt-5 bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-              <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest mb-3">Refine with AI</p>
-              {chatMessages.length > 0 && (
-                <div className="space-y-2 mb-3 max-h-40 overflow-y-auto">
-                  {chatMessages.map((m, i) => (
-                    <div key={i} className={`text-xs rounded-lg px-3 py-2 ${m.role === "user" ? "bg-blue-50 text-blue-900 ml-8" : "bg-[var(--ca-bg)] text-[var(--ca-text-2)] mr-8"}`}>
-                      {m.text}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={chat}
-                  onChange={(e) => setChat(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && sendChat()}
-                  placeholder="e.g. Add the 30-year yield. Change to indexed. Annotate 2008 crisis."
-                  className="flex-1 text-xs border border-[var(--ca-border)] rounded-lg px-3 py-2 bg-[var(--ca-bg)] focus:outline-none"
-                />
-                <button
-                  onClick={sendChat}
-                  className="px-3 py-2 bg-[var(--ca-accent)] text-white text-xs rounded-lg hover:opacity-90 transition"
-                >
-                  Send
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Empty state */}
-        {loading === "idle" && !proposals.length && !chartSpec && (
-          <div className="flex flex-col items-center justify-center h-80 text-center text-[var(--ca-text-3)]">
-            <div className="text-5xl mb-4 opacity-30">📊</div>
-            <p className="text-sm font-medium">Write a research idea and click Propose Charts</p>
-            <p className="text-xs mt-1 max-w-xs">AI will propose 3-5 institutional-quality chart concepts backed by real data</p>
-          </div>
-        )}
-      </div>
+    <div className="inline-flex rounded-lg bg-[#f3f4f6] p-0.5">
+      {options.map((o) => (
+        <button key={o.id} onClick={() => onChange(o.id)}
+          className={`${size === "xs" ? "px-2 h-6 text-[11.5px]" : "px-2.5 h-7 text-[12.5px]"} rounded-md font-medium transition-all ${value === o.id ? "bg-white text-[#0c1b38] shadow-sm" : "text-[#6b7280] hover:text-[#0c1b38]"}`}>
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
 
-// ── Proposal card component ───────────────────────────────────────────────────
-
-function ProposalCard({
-  proposal, selected, loading, onClick,
-}: {
-  proposal: ChartProposal;
-  selected: boolean;
-  loading: boolean;
-  onClick: () => void;
-}) {
+function Toggle({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={loading}
-      className={[
-        "text-left w-full border rounded-xl p-4 transition-all",
-        selected
-          ? "border-blue-500 bg-blue-50 ring-2 ring-blue-500/20"
-          : "border-[var(--ca-border)] bg-[var(--ca-surface)] hover:border-blue-300",
-        loading ? "opacity-60" : "",
-      ].join(" ")}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs bg-[var(--ca-accent)] text-white px-1.5 py-0.5 rounded font-mono">
-              {CHART_TYPE_LABELS[proposal.chart_type]}
-            </span>
-            <span className={[
-              "text-xs px-1.5 py-0.5 rounded",
-              proposal.difficulty === "simple" ? "bg-green-100 text-green-700"
-                : proposal.difficulty === "moderate" ? "bg-yellow-100 text-yellow-700"
-                : "bg-red-100 text-red-700",
-            ].join(" ")}>
-              {proposal.difficulty}
-            </span>
-          </div>
-          <p className="text-sm font-semibold text-[var(--ca-text)] mb-1">{proposal.title}</p>
-          <p className="text-xs text-[var(--ca-text-2)] leading-relaxed">{proposal.insight}</p>
-          <div className="flex flex-wrap gap-1 mt-2">
-            {proposal.series.map((s) => (
-              <span key={s.id} className="text-[10px] bg-[var(--ca-bg)] border border-[var(--ca-border)] px-1.5 py-0.5 rounded text-[var(--ca-text-3)]">
-                {s.source}: {s.series_id}
-              </span>
-            ))}
-          </div>
-        </div>
-        {loading && <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0 mt-1" />}
-      </div>
+    <button onClick={() => onChange(!on)} className="inline-flex items-center gap-2 text-[12.5px] text-[#374151]">
+      <span className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-[#2f6fde]" : "bg-[#d1d5db]"}`}>
+        <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
+      </span>
+      {children}
     </button>
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TAB 2: Excel-Style Charts
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function ExcelTab() {
-  const [spec, setSpec] = useState<ExcelChartSpec>({
-    chart_type: "line",
-    title: "My Chart",
-    series: [],
-    show_data_table: true,
-    show_legend: true,
-    show_gridlines: true,
-  });
-  const [loading, setLoading] = useState(false);
-  const [chartSpec, setChartSpec] = useState<ExcelChartSpec | null>(null);
-
-  const addSeries = () => {
-    const newSeries: DataSeriesRequest = {
-      id: `s${spec.series.length + 1}`,
-      label: `Series ${spec.series.length + 1}`,
-      source: "FRED",
-      series_id: "",
-      transform: "none",
-      axis: "left",
-    };
-    setSpec((s) => ({ ...s, series: [...s.series, newSeries] }));
-  };
-
-  const updateSeries = (idx: number, field: keyof DataSeriesRequest, value: string) => {
-    setSpec((s) => ({
-      ...s,
-      series: s.series.map((sr, i) => i === idx ? { ...sr, [field]: value } : sr),
-    }));
-  };
-
-  const removeSeries = (idx: number) => {
-    setSpec((s) => ({ ...s, series: s.series.filter((_, i) => i !== idx) }));
-  };
-
-  const build = async () => {
-    if (!spec.series.some((s) => s.series_id)) return;
-    setLoading(true);
-    try {
-      const r = await fetch("/api/graphs/research", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          proposal: {
-            id: "excel",
-            chart_type: spec.chart_type,
-            title: spec.title,
-            x_label: "Date",
-            y_left_label: "",
-            series: spec.series.filter((s) => s.series_id),
-            timeframe_years: 5,
-            rationale: "",
-            insight: "",
-            difficulty: "simple",
-            exhibit_number: 1,
-          },
-          house_style: "crossasset",
-          branding: DEFAULT_BRANDING,
-        }),
-      });
-      const json = await r.json() as { chart_spec?: { resolved_series?: ExcelChartSpec["resolved_series"] }; error?: string };
-      if (json.chart_spec) {
-        setChartSpec({ ...spec, resolved_series: json.chart_spec.resolved_series });
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function Spinner({ text }: { text: string }) {
   return (
-    <div className="grid grid-cols-[320px,1fr] gap-6">
-      <div className="space-y-4">
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4 space-y-3">
-          <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest">Chart Settings</p>
-
-          <div>
-            <label className="text-xs text-[var(--ca-text-2)] mb-1 block">Title</label>
-            <input
-              value={spec.title}
-              onChange={(e) => setSpec((s) => ({ ...s, title: e.target.value }))}
-              className="w-full text-xs border border-[var(--ca-border)] rounded px-2 py-1.5 bg-[var(--ca-bg)] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs text-[var(--ca-text-2)] mb-1 block">Chart Type</label>
-            <select
-              value={spec.chart_type}
-              onChange={(e) => setSpec((s) => ({ ...s, chart_type: e.target.value as ExcelChartSpec["chart_type"] }))}
-              className="w-full text-xs border border-[var(--ca-border)] rounded px-2 py-1.5 bg-[var(--ca-bg)] focus:outline-none"
-            >
-              {["line", "bar", "bar_stacked", "combo", "scatter"].map((t) => (
-                <option key={t} value={t}>{CHART_TYPE_LABELS[t as keyof typeof CHART_TYPE_LABELS] ?? t}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            {["show_data_table", "show_legend", "show_gridlines"].map((k) => (
-              <label key={k} className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={spec[k as keyof ExcelChartSpec] as boolean}
-                  onChange={(e) => setSpec((s) => ({ ...s, [k]: e.target.checked }))}
-                  className="rounded"
-                />
-                <span className="text-xs text-[var(--ca-text-2)]">{k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* Series */}
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest">Data Series</p>
-            <button onClick={addSeries} className="text-xs text-blue-600 hover:underline">+ Add</button>
-          </div>
-          {spec.series.map((s, idx) => (
-            <div key={s.id} className="border border-[var(--ca-border)] rounded-lg p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[var(--ca-text)]">{s.label}</span>
-                <button onClick={() => removeSeries(idx)} className="text-red-400 text-xs">×</button>
-              </div>
-              <input
-                value={s.label}
-                onChange={(e) => updateSeries(idx, "label", e.target.value)}
-                placeholder="Label"
-                className="w-full text-xs border border-[var(--ca-border)] rounded px-2 py-1 bg-[var(--ca-bg)] focus:outline-none"
-              />
-              <div className="grid grid-cols-2 gap-1">
-                <select
-                  value={s.source}
-                  onChange={(e) => updateSeries(idx, "source", e.target.value)}
-                  className="text-xs border border-[var(--ca-border)] rounded px-1.5 py-1 bg-[var(--ca-bg)] focus:outline-none"
-                >
-                  {ALL_SOURCES.map(({ id }) => <option key={id} value={id}>{id}</option>)}
-                </select>
-                <input
-                  value={s.series_id}
-                  onChange={(e) => updateSeries(idx, "series_id", e.target.value)}
-                  placeholder="Series ID / Ticker"
-                  className="text-xs border border-[var(--ca-border)] rounded px-2 py-1 bg-[var(--ca-bg)] focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                <select
-                  value={s.transform ?? "none"}
-                  onChange={(e) => updateSeries(idx, "transform", e.target.value)}
-                  className="text-xs border border-[var(--ca-border)] rounded px-1.5 py-1 bg-[var(--ca-bg)] focus:outline-none"
-                >
-                  <option value="none">No transform</option>
-                  <option value="pct_change">% Change</option>
-                  <option value="indexed_100">Indexed 100</option>
-                  <option value="yoy">YoY %</option>
-                </select>
-                <select
-                  value={s.axis}
-                  onChange={(e) => updateSeries(idx, "axis", e.target.value)}
-                  className="text-xs border border-[var(--ca-border)] rounded px-1.5 py-1 bg-[var(--ca-bg)] focus:outline-none"
-                >
-                  <option value="left">Left axis</option>
-                  <option value="right">Right axis</option>
-                </select>
-              </div>
-            </div>
-          ))}
-          {spec.series.length === 0 && (
-            <p className="text-xs text-[var(--ca-text-3)] text-center py-2">Click + Add to add a data series</p>
-          )}
-        </div>
-
-        <button
-          onClick={build}
-          disabled={loading || !spec.series.some((s) => s.series_id)}
-          className="w-full py-2.5 bg-[var(--ca-accent)] text-white text-sm font-semibold rounded-lg hover:opacity-90 transition disabled:opacity-40"
-        >
-          {loading ? "Building…" : "Build Excel Chart"}
-        </button>
-      </div>
-
-      <div>
-        {chartSpec ? (
-          <div className="bg-white border border-[#ccc] rounded">
-            <ExcelChart spec={chartSpec} height={350} />
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center h-80 text-center text-[var(--ca-text-3)]">
-            <div className="text-5xl mb-4 opacity-30">📈</div>
-            <p className="text-sm">Configure your series and click Build Excel Chart</p>
-            <p className="text-xs mt-1 opacity-60">Charts render in Excel color palette with Calibri font style</p>
-          </div>
-        )}
-      </div>
+    <div className="flex items-center gap-2.5 text-[13px] text-[#4b5563]">
+      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#2f6fde] border-t-transparent" />{text}
     </div>
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TAB 3: Logic Maps & Flows
-// ═══════════════════════════════════════════════════════════════════════════════
+function ErrorBox({ msg, onClose }: { msg: string; onClose?: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-[13px] text-[#991b1b]">
+      <span>{msg}</span>{onClose && <button onClick={onClose} className="text-[#991b1b]/60 hover:text-[#991b1b]">✕</button>}
+    </div>
+  );
+}
 
-function FlowsTab() {
-  const [description, setDescription] = useState("");
-  const [diagramType, setDiagramType] = useState<FlowDiagramSpec["diagram_type"]>("business_model");
-  const [branding, setBranding] = useState<BrandingOptions>(DEFAULT_BRANDING);
-  const [loading, setLoading] = useState(false);
-  const [spec, setSpec] = useState<FlowDiagramSpec | null>(null);
-  const [error, setError] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [docText, setDocText] = useState("");
+function Sparkline({ series, colors }: { series: Proposal["preview"]; colors: string[] }) {
+  const all = series.flatMap((s) => s.points);
+  if (!all.length) return null;
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const W = 260, H = 70;
+  const px = (x: number) => ((x - x0) / (x1 - x0 || 1)) * W, py = (y: number) => H - 4 - ((y - y0) / (y1 - y0 || 1)) * (H - 8);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-[70px] w-full" preserveAspectRatio="none">
+      {series.map((s, i) => (
+        <polyline key={s.id} fill="none" stroke={colors[i % colors.length]} strokeWidth={1.8} vectorEffect="non-scaling-stroke"
+          points={s.points.map((p) => `${px(p[0])},${py(p[1])}`).join(" ")} />
+      ))}
+    </svg>
+  );
+}
 
-  const handleDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setDocText((ev.target?.result as string).slice(0, 8000));
-    reader.readAsText(file);
+function UsageNote({ usage }: { usage: Usage[] }) {
+  if (!usage.length) return null;
+  const usd = usage.reduce((a, u) => a + u.usd, 0);
+  const models = [...new Set(usage.map((u) => u.model.replace("claude-", "").replace(/-(\d)-(\d)$/, " $1.$2")))].join(" + ");
+  return <span className="text-[11px] text-[#9ca3af]">AI cost this session: ${usd.toFixed(4)} · {models}</span>;
+}
+
+// ── CSV upload ───────────────────────────────────────────────────────────────
+
+function parseCSV(text: string, fileName: string): CustomDataset[] {
+  const lines = text.trim().split(/\r?\n/).filter(Boolean);
+  if (lines.length < 3) throw new Error("CSV needs a header row and at least two data rows.");
+  const sep = lines[0].includes(";") && !lines[0].includes(",") ? ";" : lines[0].includes("\t") ? "\t" : ",";
+  const split = (l: string) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, ""));
+  const head = split(lines[0]);
+  const rows = lines.slice(1).map(split);
+  const toT = (s: string) => {
+    if (/^\d{4}-\d{2}(-\d{2})?$/.test(s)) return Date.parse(`${s.length === 7 ? `${s}-01` : s}T00:00:00Z`);
+    if (/^\d{4}$/.test(s)) return Date.UTC(+s, 11, 31);
+    const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return Date.UTC(y, +m[1] - 1, +m[2]); }
+    const t = Date.parse(s); return isNaN(t) ? NaN : Date.UTC(new Date(t).getFullYear(), new Date(t).getMonth(), new Date(t).getDate());
   };
+  if (rows.filter((r) => isFinite(toT(r[0]))).length < rows.length * 0.8) throw new Error("First column must be dates (e.g. 2024-01-31).");
+  const base = fileName.replace(/\.[^.]+$/, "");
+  return head.slice(1).map((h, j) => {
+    const points: Point[] = rows.map((r) => ({ t: toT(r[0]), v: parseFloat((r[j + 1] ?? "").replace(/[,%$]/g, "")) }))
+      .filter((p) => isFinite(p.t) && isFinite(p.v)).sort((a, b) => a.t - b.t);
+    return { name: head.length > 2 ? `${base}: ${h || `col${j + 1}`}` : h || base, points, unit: /%/.test(h) ? "%" : "value" };
+  }).filter((d) => d.points.length >= 2);
+}
 
-  const generate = async () => {
-    if (!description.trim()) return;
-    setError("");
-    setLoading(true);
+function CsvUpload({ datasets, onChange }: { datasets: CustomDataset[]; onChange: (d: CustomDataset[]) => void }) {
+  const [err, setErr] = useState("");
+  return (
+    <div>
+      <label className={`${btnGhost} cursor-pointer w-full`}>
+        <input type="file" accept=".csv,.tsv,.txt" className="hidden" onChange={async (e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          try { const ds = parseCSV(await f.text(), f.name); onChange([...datasets.filter((d) => !ds.some((n) => n.name === d.name)), ...ds]); setErr(""); }
+          catch (x) { setErr(x instanceof Error ? x.message : String(x)); }
+          e.target.value = "";
+        }} />
+        ⬆ Upload CSV (date, value…)
+      </label>
+      {err && <div className="mt-1.5 text-[12px] text-[#b91c1c]">{err}</div>}
+      {datasets.map((d) => (
+        <div key={d.name} className="mt-1.5 flex items-center justify-between rounded-md bg-[#f6f8fb] px-2 py-1 text-[12px]">
+          <span className="truncate text-[#0c1b38]">{d.name} <span className="text-[#9ca3af]">· {d.points.length} pts</span></span>
+          <button onClick={() => onChange(datasets.filter((x) => x.name !== d.name))} className="text-[#9ca3af] hover:text-[#b91c1c]">✕</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Series search (used by Excel tab and the manual "add series" control) ────
+
+interface Hit { source: SeriesDef["source"]; code: string; label: string; detail: string }
+
+function SeriesSearch({ onPick, custom }: { onPick: (h: Hit) => void; custom: CustomDataset[] }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (q.trim().length < 2) return;
+    const id = setTimeout(async () => {
+      setBusy(true);
+      try {
+        const r = await fetch(`/api/graphs/search?q=${encodeURIComponent(q)}`).then((x) => x.json()) as { results: Hit[] };
+        const own = custom.filter((d) => d.name.toLowerCase().includes(q.toLowerCase())).map((d) => ({ source: "Custom" as const, code: d.name, label: d.name, detail: "Your upload" }));
+        setHits([...own, ...r.results]);
+      } finally { setBusy(false); }
+    }, 250);
+    return () => clearTimeout(id);
+  }, [q, custom]);
+  return (
+    <div className="relative">
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: STOXX 600, 10Y yield, copper, NVDA…"
+        className="h-9 w-full rounded-lg border border-[#e5e7eb] bg-white px-3 text-[13px] outline-none focus:border-[#2f6fde] focus:ring-2 focus:ring-[#2f6fde]/15" />
+      {busy && <span className="absolute right-3 top-2.5 h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#2f6fde] border-t-transparent" />}
+      {q.trim().length >= 2 && hits.length > 0 && (
+        <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-[#e5e7eb] bg-white shadow-lg">
+          {hits.map((h) => (
+            <button key={`${h.source}:${h.code}`} onClick={() => { onPick(h); setQ(""); setHits([]); }}
+              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-[#f6f8fb]">
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-medium text-[#0c1b38]">{h.label}</span>
+                <span className="block truncate text-[11px] text-[#9ca3af]">{h.detail}</span>
+              </span>
+              <span className="shrink-0 rounded bg-[#f3f4f6] px-1.5 py-0.5 font-mono text-[10.5px] text-[#4b5563]">{h.source} · {h.code}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── TAB 1: AI Chart Studio ───────────────────────────────────────────────────
+
+function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: {
+  branding: Branding; styleId: HouseStyle; setStyleId: (s: HouseStyle) => void;
+  custom: CustomDataset[]; setCustom: (d: CustomDataset[]) => void; addUsage: (u: Usage[]) => void;
+}) {
+  const [idea, setIdea] = useState("");
+  const [customOnly, setCustomOnly] = useState(false);
+  const [stage, setStage] = useState<"idle" | "planning" | "proposals" | "building" | "chart">("idle");
+  const [thesis, setThesis] = useState("");
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [built, setBuilt] = useState<BuiltChart | null>(null);
+  const [commentary, setCommentary] = useState<Commentary | null>(null);
+  const [headline, setHeadline] = useState("");
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [exhibitNo, setExhibitNo] = useState(1);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [chat, setChat] = useState<{ role: "user" | "ai"; text: string }[]>([]);
+  const [msg, setMsg] = useState("");
+  const [withTakeaways, setWithTakeaways] = useState(false);
+  const exhibitRef = useRef<HTMLDivElement>(null);
+
+  async function generate(text = idea) {
+    if (!text.trim()) return;
+    setIdea(text); setErr(""); setStage("planning"); setBuilt(null); setCommentary(null); setChat([]);
     try {
-      const r = await fetch("/api/graphs/flow", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ description, diagram_type: diagramType, branding, document_text: docText || undefined }),
-      });
-      const json = await r.json() as { spec?: FlowDiagramSpec; error?: string };
-      if (!r.ok || json.error) throw new Error(json.error ?? "Failed");
-      setSpec(json.spec ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  };
+      const r = await post<{ thesis: string; proposals: Proposal[]; usage: Usage[] }>("/api/graphs/plan", { idea: text, custom, customOnly });
+      setThesis(r.thesis); setProposals(r.proposals); addUsage(r.usage); setStage("proposals");
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setStage("idle"); }
+  }
 
-  const exportSVG = () => {
-    const svgEl = document.querySelector(".flow-svg svg");
-    if (!svgEl) return;
-    const blob = new Blob([svgEl.outerHTML], { type: "image/svg+xml" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${spec?.title ?? "flow"}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  async function choose(p: Proposal) {
+    setErr(""); setStage("building");
+    try {
+      const r = await post<{ built: BuiltChart; commentary: Commentary; usage: Usage[] }>("/api/graphs/build", { config: p.config, custom, idea, analyze: true });
+      setBuilt(r.built); setCommentary(r.commentary); setHeadline(r.commentary?.headline || p.config.title); addUsage(r.usage); setStage("chart");
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setStage("proposals"); }
+  }
+
+  // Free re-render for UI controls: no AI call, numbers recomputed server-side.
+  const rebuild = useCallback(async (patch: Partial<ChartConfig>) => {
+    if (!built) return;
+    const config = { ...built.config, ...patch, options: { ...built.config.options, ...(patch.options ?? {}) } };
+    const dataChanged = ["series", "derived", "range", "transform", "currency", "chartType", "snapshotMetric"].some((k) => k in patch);
+    if (dataChanged) config.annotations = [];
+    setBusy("Updating chart…"); setErr("");
+    try {
+      const r = await post<{ built: BuiltChart }>("/api/graphs/build", { config, custom });
+      setBuilt(r.built);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(""); }
+  }, [built, custom]);
+
+  async function rewrite() {
+    if (!built) return;
+    setBusy("Rewriting commentary…");
+    try {
+      const r = await post<{ built: BuiltChart; commentary: Commentary; usage: Usage[] }>("/api/graphs/build", { config: { ...built.config, annotations: [] }, custom, idea, analyze: true });
+      setBuilt(r.built); setCommentary(r.commentary); setHeadline(r.commentary.headline); addUsage(r.usage);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(""); }
+  }
+
+  async function send(text = msg) {
+    if (!built || !text.trim()) return;
+    setChat((c) => [...c, { role: "user", text }]); setMsg(""); setBusy("Applying your change…"); setErr("");
+    try {
+      const r = await post<{ built: BuiltChart; commentary: Commentary | null; reply: string; headline: string; warnings: string[]; usage: Usage[] }>(
+        "/api/graphs/refine", { config: built.config, message: text, custom, idea });
+      setBuilt(r.built);
+      if (r.commentary) { setCommentary(r.commentary); setHeadline(r.commentary.headline); }
+      if (r.headline) setHeadline(r.headline);
+      addUsage(r.usage);
+      setChat((c) => [...c, { role: "ai", text: [r.reply, ...r.warnings].join(" ") }]);
+    } catch (e) { setChat((c) => [...c, { role: "ai", text: `Couldn't apply that: ${e instanceof Error ? e.message : e}` }]); }
+    finally { setBusy(""); }
+  }
+
+  const cfg = built?.config;
+  const st = STYLES[styleId];
+  const factById = useMemo(() => new Map((built?.facts ?? []).map((f) => [f.id, f.text])), [built]);
+  const visibleSeries = built ? built.series.filter((s) => !built.config.series.find((d) => d.id === s.id)?.hidden && s.points.length) : [];
 
   return (
-    <div className="grid grid-cols-[320px,1fr] gap-6">
-      <div className="space-y-4">
-        <div className="bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4 space-y-4">
-          <p className="text-xs font-semibold text-[var(--ca-text)] uppercase tracking-widest">Logic Map Generator</p>
-
-          <div>
-            <label className="text-xs text-[var(--ca-text-2)] mb-1 block">Describe what to map</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. CoreWeave's business model: NVIDIA supplies GPUs → CoreWeave builds data centers → AI labs and hyperscalers rent compute under take-or-pay contracts → CoreWeave earns spread over depreciation and financing costs"
-              className="w-full text-sm border border-[var(--ca-border)] rounded-lg p-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/30 bg-[var(--ca-bg)]"
-              rows={5}
-            />
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+      {/* Left rail */}
+      <aside className="space-y-4">
+        <div className={`${card} p-4`}>
+          <div className={label}>Research idea</div>
+          <textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={4}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate(); }}
+            placeholder="e.g. Compare the S&P 500 with European equities over 10 years in USD"
+            className="mt-2 w-full resize-none rounded-lg border border-[#e5e7eb] px-3 py-2 text-[13.5px] leading-relaxed outline-none focus:border-[#2f6fde] focus:ring-2 focus:ring-[#2f6fde]/15" />
+          <button onClick={() => generate()} disabled={!idea.trim() || stage === "planning"} className={`${btnPrimary} mt-2 w-full h-9`}>
+            {stage === "planning" ? "Designing charts…" : "Propose charts  ⌘↵"}
+          </button>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {EXAMPLES.map((ex) => (
+              <button key={ex} onClick={() => generate(ex)} className="rounded-full border border-[#e5e7eb] bg-[#fafbfc] px-2.5 py-1 text-left text-[11.5px] text-[#4b5563] hover:border-[#2f6fde] hover:text-[#0c1b38]">{ex}</button>
+            ))}
           </div>
+        </div>
 
-          <div>
-            <label className="text-xs text-[var(--ca-text-2)] mb-1 block">Diagram Type</label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {FLOW_TYPES.map(({ id, label }) => (
-                <button
-                  key={id}
-                  onClick={() => setDiagramType(id)}
-                  className={[
-                    "text-xs px-2.5 py-1.5 rounded-lg border font-medium transition text-left",
-                    diagramType === id
-                      ? "bg-[var(--ca-accent)] text-white border-[var(--ca-accent)]"
-                      : "bg-transparent text-[var(--ca-text-2)] border-[var(--ca-border)] hover:border-[var(--ca-text-2)]",
-                  ].join(" ")}
-                >
-                  {label}
-                </button>
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>House style</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(Object.keys(STYLES) as HouseStyle[]).map((k) => (
+              <button key={k} onClick={() => setStyleId(k)}
+                className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-[12px] ${styleId === k ? "border-[#2f6fde] bg-[#eef3fc]" : "border-[#e5e7eb] hover:bg-[#f9fafb]"}`}>
+                <span className="flex">{STYLES[k].palette.slice(0, 3).map((c) => <span key={c} className="h-3 w-1.5" style={{ background: c }} />)}</span>
+                <span className="truncate text-[#0c1b38]">{STYLES[k].name.replace(" style", "")}</span>
+              </button>
+            ))}
+          </div>
+          <div className="text-[11px] text-[#9ca3af]">Labels as “{st.label} N:”, palette and rules modelled on the house’s published research.</div>
+        </div>
+
+        <div className={`${card} p-4 space-y-2`}>
+          <div className={label}>Your data</div>
+          <CsvUpload datasets={custom} onChange={setCustom} />
+          {custom.length > 0 && <Toggle on={customOnly} onChange={setCustomOnly}>Use only my uploads</Toggle>}
+          <div className="text-[11px] text-[#9ca3af]">Live sources: FRED, Yahoo Finance (indices, ETFs, stocks, FX, futures), NBER. Each series comes from exactly one source.</div>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <section className="min-w-0 space-y-4">
+        {err && <ErrorBox msg={err} onClose={() => setErr("")} />}
+
+        {stage === "idle" && (
+          <div className={`${card} flex min-h-[420px] flex-col items-center justify-center p-10 text-center`}>
+            <div className="text-[22px] font-semibold tracking-tight text-[#0c1b38]">Describe the argument. Get the exhibit.</div>
+            <p className="mt-2 max-w-lg text-[14px] leading-relaxed text-[#6b7280]">
+              The planner picks verified series, checks every proposal against live data, and the analyst writes a headline and takeaways that cite the computed numbers — nothing invented.
+            </p>
+            <div className="mt-6 grid max-w-2xl grid-cols-3 gap-3 text-left">
+              {[["1", "Propose", "3–4 distinct angles, each pre-checked against live data"], ["2", "Build", "Common start date, common currency, recession shading"], ["3", "Refine & export", "Edit in plain English; export PNG, Excel with a native chart, Python"]].map(([n, h, d]) => (
+                <div key={n} className="rounded-lg bg-[#f6f8fb] p-3">
+                  <div className="text-[11px] font-semibold text-[#2f6fde]">STEP {n}</div>
+                  <div className="mt-0.5 text-[13px] font-semibold text-[#0c1b38]">{h}</div>
+                  <div className="mt-1 text-[12px] leading-snug text-[#6b7280]">{d}</div>
+                </div>
               ))}
             </div>
           </div>
+        )}
 
-          {/* Document upload for context */}
-          <div>
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="text-xs text-blue-600 underline"
-            >
-              Upload document for context (TXT)
-            </button>
-            <input ref={fileRef} type="file" accept=".txt,.md" onChange={handleDocUpload} className="hidden" />
-            {docText && (
-              <p className="text-xs text-green-600 mt-1">Document loaded ({docText.length} chars)</p>
+        {stage === "planning" && <div className={`${card} p-6`}><Spinner text="Choosing series and checking each proposal against live data…" /></div>}
+
+        {(stage === "proposals" || stage === "building") && (
+          <div className="space-y-3">
+            {thesis && <div className="text-[13px] text-[#4b5563]"><span className="font-semibold text-[#0c1b38]">Thesis: </span>{thesis}</div>}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {proposals.map((p) => (
+                <button key={p.id} onClick={() => choose(p)} disabled={stage === "building"}
+                  className={`${card} group p-4 text-left transition-all hover:border-[#2f6fde] hover:shadow-md disabled:opacity-60`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-[14px] font-semibold leading-snug text-[#0c1b38]">{p.config.title}</div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${p.verified ? "bg-[#ecfdf3] text-[#147a4f]" : "bg-[#fff7e6] text-[#a16207]"}`}>
+                      {p.verified ? "✓ Data verified" : "Partial data"}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[12.5px] leading-snug text-[#6b7280]">{p.angle}</div>
+                  <div className="mt-3 rounded-lg bg-[#fafbfc] px-2 py-1"><Sparkline series={p.preview} colors={st.palette} /></div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {p.config.series.filter((s) => !s.hidden).map((s) => (
+                      <span key={s.id} className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{s.label} · {s.source}</span>
+                    ))}
+                    {p.config.derived.map((d) => <span key={d.id} className="rounded bg-[#eef3fc] px-1.5 py-0.5 text-[10.5px] text-[#173a7a]">{d.label}</span>)}
+                    <span className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{p.config.range} · {TRANSFORMS.find((t) => t.id === p.config.transform)?.label}{p.config.currency === "USD" ? " · USD" : ""}</span>
+                  </div>
+                  {p.warnings.length > 0 && <div className="mt-2 text-[11px] text-[#a16207]">{p.warnings[0]}</div>}
+                </button>
+              ))}
+            </div>
+            {stage === "building" && <div className={`${card} p-4`}><Spinner text="Fetching full history, computing statistics, writing commentary…" /></div>}
+          </div>
+        )}
+
+        {stage === "chart" && built && cfg && (
+          <>
+            {/* Toolbar */}
+            <div className={`${card} flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3`}>
+              <button onClick={() => setStage("proposals")} className="text-[12.5px] text-[#2f6fde] hover:underline">← Proposals</button>
+              <Seg size="xs" value={cfg.range} options={RANGES.map((r) => ({ id: r, label: r }))} onChange={(range) => rebuild({ range })} />
+              <select value={cfg.transform} onChange={(e) => rebuild({ transform: e.target.value as Transform })}
+                className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
+                {TRANSFORMS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+              <select value={cfg.chartType} onChange={(e) => rebuild({ chartType: e.target.value as ChartType })}
+                className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
+                {CHART_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+              {cfg.chartType === "snapshot" && (
+                <select value={cfg.snapshotMetric ?? "total_return"} onChange={(e) => rebuild({ snapshotMetric: e.target.value as ChartConfig["snapshotMetric"] })}
+                  className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
+                  <option value="total_return">Total return</option><option value="cagr">CAGR</option><option value="volatility">Volatility</option>
+                  <option value="max_drawdown">Max drawdown</option><option value="latest">Latest value</option>
+                </select>
+              )}
+              <Seg size="xs" value={cfg.currency} options={[{ id: "native", label: "Local ccy" }, { id: "USD", label: "USD" }]} onChange={(currency) => rebuild({ currency })} />
+              <div className="flex flex-wrap items-center gap-3">
+                <Toggle on={cfg.options.recessions} onChange={(v) => rebuild({ options: { ...cfg.options, recessions: v } })}>Recessions</Toggle>
+                <Toggle on={cfg.options.endLabels} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, endLabels: v } } })}>End labels</Toggle>
+                <Toggle on={cfg.options.logScale} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, logScale: v } } })}>Log</Toggle>
+              </div>
+              {busy && <Spinner text={busy} />}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="min-w-0 space-y-4">
+                <div className={`${card} overflow-hidden`}>
+                  <InstitutionalChart ref={exhibitRef} built={built} headline={headline} styleId={styleId} exhibitNo={exhibitNo} branding={branding}
+                    takeaways={withTakeaways ? commentary?.bullets.map((b) => b.text) : undefined} />
+                </div>
+
+                {/* Title + exhibit number controls */}
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                  {editingTitle ? (
+                    <input autoFocus value={headline} onChange={(e) => setHeadline(e.target.value)} onBlur={() => setEditingTitle(false)}
+                      onKeyDown={(e) => e.key === "Enter" && setEditingTitle(false)} className="h-8 flex-1 rounded-lg border border-[#2f6fde] px-2 text-[13px] outline-none" />
+                  ) : <button onClick={() => setEditingTitle(true)} className={btnGhost}>✎ Edit headline</button>}
+                  <span className="text-[#6b7280]">{st.label} #</span>
+                  <input type="number" min={1} value={exhibitNo} onChange={(e) => setExhibitNo(Math.max(1, +e.target.value || 1))} className="h-8 w-14 rounded-lg border border-[#e5e7eb] px-2" />
+                  <Toggle on={withTakeaways} onChange={setWithTakeaways}>Takeaways in exhibit</Toggle>
+                </div>
+
+                {/* Exports */}
+                <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
+                  <span className={`${label} mr-1`}>Export</span>
+                  <button className={btnGhost} onClick={() => exhibitRef.current && exportPNG(exhibitRef.current, headline)}>PNG (3×)</button>
+                  <button className={btnGhost} onClick={async () => { if (exhibitRef.current) { await copyPNG(exhibitRef.current); setBusy("Copied to clipboard"); setTimeout(() => setBusy(""), 1500); } }}>Copy image</button>
+                  <button className={btnGhost} onClick={() => exhibitRef.current && exportSVG(exhibitRef.current, headline)}>SVG</button>
+                  <button className={btnGhost} onClick={() => exportXLSX(built, { title: headline, type: cfg.chartType === "bar" ? "column" : cfg.chartType === "area" ? "area" : cfg.chartType === "scatter" ? "scatter" : cfg.chartType === "combo" ? "combo" : "line", commentary, nativeChart: cfg.chartType !== "snapshot", colors: st.palette })}>Excel + native chart</button>
+                  <button className={btnGhost} onClick={() => exportCSV(built, headline)}>CSV</button>
+                  <button className={btnGhost} onClick={() => exportPython(built, headline, styleId)}>Python</button>
+                  <span className="ml-auto text-[11px] text-[#9ca3af]">Exports run in your browser — no AI cost</span>
+                </div>
+
+                {built.warnings.length > 0 && (
+                  <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#92400e]">{built.warnings.join(" ")}</div>
+                )}
+              </div>
+
+              {/* Analyst panel */}
+              <div className="space-y-4">
+                <div className={`${card} p-4`}>
+                  <div className="flex items-center justify-between">
+                    <div className={label}>Key takeaways</div>
+                    <button onClick={rewrite} disabled={!!busy} className="text-[11.5px] text-[#2f6fde] hover:underline disabled:opacity-40">Rewrite</button>
+                  </div>
+                  <ul className="mt-2 space-y-2.5">
+                    {commentary?.bullets.map((b, i) => (
+                      <li key={i} className="border-l-2 pl-3 text-[13px] leading-relaxed text-[#0c1b38]" style={{ borderColor: st.accent }}>
+                        {b.text}
+                        <span className="ml-1 inline-flex gap-1 align-middle">
+                          {b.facts.map((f) => (
+                            <span key={f} title={factById.get(f)} className="cursor-help rounded bg-[#f3f4f6] px-1 font-mono text-[9.5px] text-[#6b7280]">{f}</span>
+                          ))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <details className="mt-3">
+                    <summary className="cursor-pointer text-[11.5px] text-[#6b7280]">Computed facts ({built.facts.length})</summary>
+                    <ul className="mt-2 space-y-1">
+                      {built.facts.map((f) => <li key={f.id} className="text-[11.5px] leading-snug text-[#4b5563]"><span className="font-mono text-[#9ca3af]">{f.id}</span> {f.text}</li>)}
+                    </ul>
+                  </details>
+                </div>
+
+                <div className={`${card} p-4`}>
+                  <div className={label}>Statistics</div>
+                  <table className="mt-2 w-full text-[11.5px]">
+                    <thead><tr className="text-[#9ca3af]"><th className="text-left font-medium">Series</th><th className="text-right font-medium">Chg</th><th className="text-right font-medium">CAGR</th><th className="text-right font-medium">Vol</th><th className="text-right font-medium">MDD</th></tr></thead>
+                    <tbody>
+                      {built.stats.map((s, i) => {
+                        const rate = ["%", "pp", "bp"].includes(visibleSeries.find((v) => v.id === s.id)?.unit ?? "") && !["rebase100", "pct_from_start"].includes(cfg.transform);
+                        return (
+                          <tr key={s.id} className="border-t border-[#f3f4f6]">
+                            <td className="py-1 pr-2"><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: st.palette[i % st.palette.length] }} />{s.label}</td>
+                            <td className="text-right tabular-nums">{rate ? `${s.change >= 0 ? "+" : ""}${(s.change * 100).toFixed(0)}bp` : `${s.change >= 0 ? "+" : ""}${s.change.toFixed(1)}%`}</td>
+                            <td className="text-right tabular-nums">{s.cagr != null ? `${s.cagr.toFixed(1)}%` : "–"}</td>
+                            <td className="text-right tabular-nums">{s.vol != null ? `${s.vol.toFixed(1)}%` : "–"}</td>
+                            <td className="text-right tabular-nums">{s.maxDrawdown != null ? `${s.maxDrawdown.toFixed(0)}%` : "–"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={`${card} flex flex-col p-4`}>
+                  <div className={label}>Refine in plain English</div>
+                  <div className="mt-2 max-h-56 space-y-2 overflow-auto">
+                    {chat.map((m, i) => (
+                      <div key={i} className={`rounded-lg px-3 py-2 text-[12.5px] leading-snug ${m.role === "user" ? "ml-6 bg-[#0c1b38] text-white" : "mr-6 bg-[#f3f4f6] text-[#0c1b38]"}`}>{m.text}</div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(commentary?.followUps ?? []).concat(["Add the DAX", "Show relative performance as a ratio", "Since 2020 only"]).slice(0, 5).map((f) => (
+                      <button key={f} onClick={() => send(f)} disabled={!!busy} className="rounded-full border border-[#e5e7eb] px-2.5 py-1 text-left text-[11.5px] text-[#4b5563] hover:border-[#2f6fde] disabled:opacity-40">{f}</button>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} disabled={!!busy}
+                      placeholder="e.g. add Nikkei, put 10Y yield on the right axis"
+                      className="h-9 flex-1 rounded-lg border border-[#e5e7eb] px-3 text-[13px] outline-none focus:border-[#2f6fde]" />
+                    <button onClick={() => send()} disabled={!msg.trim() || !!busy} className={`${btnPrimary} h-9`}>Apply</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ── TAB 2: Excel-style charts (manual, zero AI) ──────────────────────────────
+
+function ExcelTab({ custom, setCustom }: { custom: CustomDataset[]; setCustom: (d: CustomDataset[]) => void }) {
+  const [series, setSeries] = useState<SeriesDef[]>([]);
+  const [range, setRange] = useState<Range>("5Y");
+  const [transform, setTransform] = useState<Transform>("level");
+  const [currency, setCurrency] = useState<"native" | "USD">("native");
+  const [type, setType] = useState<ExcelType>("line");
+  const [title, setTitle] = useState("Chart Title");
+  const [legend, setLegend] = useState<"bottom" | "right" | "none">("bottom");
+  const [dataLabels, setDataLabels] = useState(false);
+  const [axisX, setAxisX] = useState(""); const [axisY, setAxisY] = useState("");
+  const [built, setBuilt] = useState<BuiltChart | null>(null);
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!series.length) return;
+    const chartType: ChartType = type === "scatter" ? "scatter" : type === "column" || type === "stacked" ? "bar" : type === "area" ? "area" : type === "combo" ? "combo" : "line";
+    const config: ChartConfig = { title, chartType, series, derived: [], range, transform, currency,
+      options: { recessions: false, endLabels: false, logScale: false, legend: "bottom", gridlines: true }, annotations: [] };
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBusy(true); setErr("");
+    post<{ built: BuiltChart }>("/api/graphs/build", { config, custom })
+      .then((r) => { if (!cancelled) setBuilt(r.built); })
+      .catch((e) => { if (!cancelled) setErr(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (!cancelled) setBusy(false); });
+    return () => { cancelled = true; };
+    // title is display-only; exclude so typing doesn't refetch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [series, range, transform, currency, type, custom]);
+
+  const add = (h: Hit) => {
+    if (series.length >= 8 || series.some((s) => s.source === h.source && s.code === h.code)) return;
+    setSeries([...series, { id: `s${Date.now().toString(36)}`, source: h.source, code: h.code, label: h.label.replace(/\s*\(.*?\)\s*$/, "").slice(0, 40), axis: "left" }]);
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <aside className="space-y-4">
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>Series ({series.length}/8)</div>
+          <SeriesSearch onPick={add} custom={custom} />
+          {series.map((s, i) => (
+            <div key={s.id} className="rounded-lg border border-[#e5e7eb] p-2">
+              <div className="flex items-center gap-2">
+                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: ["#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47", "#264478", "#9E480E"][i % 8] }} />
+                <input value={s.label} onChange={(e) => setSeries(series.map((x) => x.id === s.id ? { ...x, label: e.target.value } : x))}
+                  className="min-w-0 flex-1 rounded border border-transparent px-1 text-[12.5px] font-medium hover:border-[#e5e7eb] focus:border-[#2f6fde] outline-none" />
+                <button onClick={() => setSeries(series.filter((x) => x.id !== s.id))} className="text-[#9ca3af] hover:text-[#b91c1c]">✕</button>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between">
+                <span className="font-mono text-[10.5px] text-[#9ca3af]">{s.source} · {s.code}</span>
+                <Seg size="xs" value={s.axis} options={[{ id: "left", label: "Left" }, { id: "right", label: "Right" }]}
+                  onChange={(axis) => setSeries(series.map((x) => x.id === s.id ? { ...x, axis } : x))} />
+              </div>
+            </div>
+          ))}
+          <CsvUpload datasets={custom} onChange={setCustom} />
+        </div>
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>Data</div>
+          <Seg size="xs" value={range} options={RANGES.map((r) => ({ id: r, label: r }))} onChange={setRange} />
+          <div className="flex gap-2">
+            <select value={transform} onChange={(e) => setTransform(e.target.value as Transform)} className="h-8 flex-1 rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]">
+              {TRANSFORMS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+            <Seg size="xs" value={currency} options={[{ id: "native", label: "Local" }, { id: "USD", label: "USD" }]} onChange={setCurrency} />
+          </div>
+        </div>
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>Format</div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([["line", "Line"], ["column", "Column"], ["stacked", "Stacked"], ["area", "Area"], ["combo", "Combo"], ["scatter", "Scatter"]] as [ExcelType, string][]).map(([id, l]) => (
+              <button key={id} onClick={() => setType(id)} className={`h-8 rounded-lg border text-[12px] ${type === id ? "border-[#4472C4] bg-[#eef3fc] text-[#173a7a]" : "border-[#e5e7eb] hover:bg-[#f9fafb]"}`}>{l}</button>
+            ))}
+          </div>
+          {type === "combo" && <div className="text-[11px] text-[#9ca3af]">Left-axis series → columns, right-axis series → lines.</div>}
+          {type === "scatter" && <div className="text-[11px] text-[#9ca3af]">First series = X, second = Y.</div>}
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chart title" className="h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]" />
+          <div className="flex gap-2">
+            <input value={axisX} onChange={(e) => setAxisX(e.target.value)} placeholder="X axis title" className="h-8 min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]" />
+            <input value={axisY} onChange={(e) => setAxisY(e.target.value)} placeholder="Y axis title" className="h-8 min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]" />
+          </div>
+          <div className="flex items-center justify-between">
+            <Seg size="xs" value={legend} options={[{ id: "bottom", label: "Legend ↓" }, { id: "right", label: "Legend →" }, { id: "none", label: "None" }]} onChange={setLegend} />
+            <Toggle on={dataLabels} onChange={setDataLabels}>Labels</Toggle>
+          </div>
+        </div>
+      </aside>
+
+      <section className="min-w-0 space-y-4">
+        {err && <ErrorBox msg={err} onClose={() => setErr("")} />}
+        {!series.length || !built && !busy && !err ? (
+          <div className={`${card} flex min-h-[420px] flex-col items-center justify-center p-10 text-center`}>
+            <div className="text-[20px] font-semibold text-[#0c1b38]">Excel-style chart builder</div>
+            <p className="mt-2 max-w-md text-[13.5px] text-[#6b7280]">Search any index, ETF, stock, FX pair, future or FRED series, or upload a CSV. Exports a real .xlsx with the data and a native, editable Excel chart. No AI involved.</p>
+          </div>
+        ) : (
+          <>
+            <div className="relative">
+              {busy && <div className="absolute right-4 top-4 z-10"><Spinner text="Loading" /></div>}
+              {built && <ExcelChart ref={ref} built={built} title={title} type={type} legend={legend} dataLabels={dataLabels} axisTitles={{ x: axisX, y: axisY }} />}
+            </div>
+            {built && (
+              <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
+                <span className={`${label} mr-1`}>Export</span>
+                <button className={btnPrimary} onClick={() => exportXLSX(built, { title, type, nativeChart: true })}>Excel workbook (native chart)</button>
+                <button className={btnGhost} onClick={() => ref.current && exportPNG(ref.current, title)}>PNG</button>
+                <button className={btnGhost} onClick={() => ref.current && copyPNG(ref.current)}>Copy image</button>
+                <button className={btnGhost} onClick={() => exportCSV(built, title)}>CSV</button>
+              </div>
+            )}
+            {built && built.warnings.length > 0 && <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#92400e]">{built.warnings.join(" ")}</div>}
+            {built && (
+              <div className={`${card} overflow-auto`}>
+                <table className="w-full text-[12px]" style={{ fontFamily: "Calibri, Carlito, 'Segoe UI', sans-serif" }}>
+                  <thead className="sticky top-0 bg-[#f2f2f2]"><tr>
+                    <th className="border-b border-r border-[#d9d9d9] px-2 py-1 text-left font-semibold">Date</th>
+                    {built.series.filter((s) => s.points.length).map((s) => <th key={s.id} className="border-b border-r border-[#d9d9d9] px-2 py-1 text-right font-semibold">{s.label}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {built.rows.slice(-12).reverse().map((r) => (
+                      <tr key={r.t as number}>
+                        <td className="border-b border-r border-[#eee] px-2 py-0.5">{new Date(r.t as number).toISOString().slice(0, 10)}</td>
+                        {built.series.filter((s) => s.points.length).map((s) => <td key={s.id} className="border-b border-r border-[#eee] px-2 py-0.5 text-right tabular-nums">{r[s.id] != null ? (r[s.id] as number).toLocaleString("en-US", { maximumFractionDigits: 2 }) : ""}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="px-2 py-1 text-[11px] text-[#9ca3af]">Latest 12 of {built.rows.length} rows — full history in the export.</div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ── TAB 3: Logic maps & flows ────────────────────────────────────────────────
+
+const FLOW_KINDS: { id: FlowKind; label: string; hint: string; example: string }[] = [
+  { id: "business_model", label: "Business model", hint: "How cash and value move between the company, suppliers, financiers and customers", example: "CoreWeave: GPU cloud funded by debt backed by take-or-pay contracts with Microsoft and OpenAI; buys Nvidia GPUs, leases data centres, sells compute by the hour" },
+  { id: "value_chain", label: "Value chain", hint: "Inputs → production → distribution → end demand, with chokepoints", example: "AI compute supply chain from ASML lithography to TSMC, HBM memory, Nvidia GPUs, hyperscalers and enterprise AI demand" },
+  { id: "decision_tree", label: "Scenario tree", hint: "Questions, branches and outcomes (bull/base/bear)", example: "Fed path in 2027: does inflation fall below 2.5%? Does unemployment rise above 5%? Outcomes for cuts, 10Y yield and S&P 500" },
+  { id: "market_map", label: "Market map", hint: "Segments and the players in each", example: "Private credit landscape: direct lenders, BDCs, asset-based finance, insurers, banks partnering with funds" },
+  { id: "process", label: "Transmission", hint: "Step-by-step mechanism, e.g. policy → markets", example: "How a stronger dollar transmits to emerging market equities, commodities and US multinational earnings" },
+  { id: "bridge", label: "Bridge / waterfall", hint: "Start → signed drivers → end (P&L, valuation, EPS)", example: "S&P 500 EPS bridge 2025 to 2026: revenue growth +$18, margin expansion +$6, buybacks +$3, tax -$2, FX -$1" },
+];
+
+function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Usage[]) => void }) {
+  const [kind, setKind] = useState<FlowKind>("business_model");
+  const [desc, setDesc] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [spec, setSpec] = useState<FlowSpec | null>(null);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const [docInfo, setDocInfo] = useState<{ chars: number; pages: number } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const k = FLOW_KINDS.find((x) => x.id === kind)!;
+
+  async function run() {
+    setBusy(true); setErr("");
+    try {
+      const fd = new FormData();
+      fd.set("kind", kind); fd.set("description", desc);
+      if (file) fd.set("file", file);
+      const r = await fetch("/api/graphs/flow", { method: "POST", body: fd });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      setSpec(j.spec); setDocInfo(j.document); addUsage(j.usage);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <aside className="space-y-4">
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>Diagram type</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {FLOW_KINDS.map((f) => (
+              <button key={f.id} onClick={() => setKind(f.id)} className={`h-9 rounded-lg border text-[12.5px] ${kind === f.id ? "border-[#2f6fde] bg-[#eef3fc] text-[#173a7a] font-medium" : "border-[#e5e7eb] hover:bg-[#f9fafb]"}`}>{f.label}</button>
+            ))}
+          </div>
+          <div className="text-[11.5px] text-[#6b7280]">{k.hint}</div>
+        </div>
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>What should it show?</div>
+          <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={5} placeholder={k.example}
+            className="w-full resize-none rounded-lg border border-[#e5e7eb] px-3 py-2 text-[13px] leading-relaxed outline-none focus:border-[#2f6fde]" />
+          <button onClick={() => setDesc(k.example)} className="text-[11.5px] text-[#2f6fde] hover:underline">Use example</button>
+          <label className={`${btnGhost} w-full cursor-pointer`}>
+            <input type="file" accept=".pdf,.txt,.md" className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            {file ? `📄 ${file.name}` : "Attach primer / 10-K / memo (PDF, TXT)"}
+          </label>
+          {file && <button onClick={() => setFile(null)} className="text-[11.5px] text-[#9ca3af] hover:text-[#b91c1c]">Remove document</button>}
+          <button onClick={run} disabled={busy || (!desc.trim() && !file)} className={`${btnPrimary} h-9 w-full`}>{busy ? "Mapping…" : "Build diagram"}</button>
+          <div className="text-[11px] text-[#9ca3af]">The whole document is read — nothing truncated. Boxes use names and numbers from your text; missing figures are left blank rather than guessed.</div>
+        </div>
+      </aside>
+      <section className="min-w-0 space-y-4">
+        {err && <ErrorBox msg={err} onClose={() => setErr("")} />}
+        {busy && <div className={`${card} p-6`}><Spinner text={file ? "Reading the document and extracting the structure…" : "Designing the diagram…"} /></div>}
+        {!spec && !busy && (
+          <div className={`${card} flex min-h-[420px] flex-col items-center justify-center p-10 text-center`}>
+            <div className="text-[20px] font-semibold text-[#0c1b38]">Logic maps like a sell-side primer</div>
+            <p className="mt-2 max-w-md text-[13.5px] text-[#6b7280]">Business models, supply chains, scenario trees, market maps, transmission mechanisms and bridges. Laid out automatically in swimlanes with cash, risk and control flows distinguished.</p>
+          </div>
+        )}
+        {spec && !busy && (
+          <>
+            <div className={`${card} overflow-hidden`}><FlowDiagram ref={ref} spec={spec} branding={branding} /></div>
+            <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
+              <span className={`${label} mr-1`}>Export</span>
+              <button className={btnGhost} onClick={() => ref.current && exportPNG(ref.current, spec.title)}>PNG (3×)</button>
+              <button className={btnGhost} onClick={() => ref.current && copyPNG(ref.current)}>Copy image</button>
+              <button className={btnGhost} onClick={() => ref.current && exportSVG(ref.current, spec.title)}>SVG</button>
+              <button className={btnGhost} onClick={() => exportFlowJSON(spec)}>JSON</button>
+              {docInfo && <span className="ml-auto text-[11px] text-[#9ca3af]">Read {docInfo.pages ? `${docInfo.pages} pages, ` : ""}{Math.round(docInfo.chars / 1000)}k characters</span>}
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────────
+
+export default function GraphBuilderPage() {
+  const [tab, setTab] = useState<Tab>("studio");
+  const [styleId, setStyleId] = useLocal<HouseStyle>("gb.style", "crossasset");
+  const [branding, setBranding] = useLocal<Branding>("gb.branding", { show: true, author: "Yulian Syrotych", tagline: "Yulian Syrotych × CrossAsset", showLogo: true });
+  const [custom, setCustom] = useState<CustomDataset[]>([]);
+  const [usage, setUsage] = useState<Usage[]>([]);
+  const addUsage = useCallback((u: Usage[]) => setUsage((x) => [...x, ...u]), []);
+  const [brandOpen, setBrandOpen] = useState(false);
+
+  return (
+    <div className="mx-auto max-w-[1600px]">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[26px] font-semibold tracking-tight text-[#0c1b38]">Graph Builder</h1>
+          <p className="mt-1 text-[13.5px] text-[#6b7280]">Institutional exhibits from live market data — verified series, honest comparisons, publication formatting.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <UsageNote usage={usage} />
+          <div className="relative">
+            <button onClick={() => setBrandOpen(!brandOpen)} className={btnGhost}>Branding {branding.show ? "on" : "off"}</button>
+            {brandOpen && (
+              <div className="absolute right-0 z-30 mt-1 w-72 space-y-2.5 rounded-xl border border-[#e5e7eb] bg-white p-4 shadow-xl">
+                <Toggle on={branding.show} onChange={(show) => setBranding({ ...branding, show })}>Show footer</Toggle>
+                <Toggle on={branding.showLogo} onChange={(showLogo) => setBranding({ ...branding, showLogo })}>CrossAsset mark</Toggle>
+                <input value={branding.tagline} onChange={(e) => setBranding({ ...branding, tagline: e.target.value })} className="h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]" />
+                <button onClick={() => setBrandOpen(false)} className="text-[12px] text-[#2f6fde]">Done</button>
+              </div>
             )}
           </div>
-
-          {/* Branding */}
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={branding.show_footer}
-              onChange={(e) => setBranding((b) => ({ ...b, show_footer: e.target.checked }))}
-              className="rounded"
-            />
-            <span className="text-xs text-[var(--ca-text-2)]">Show branding footer</span>
-          </label>
-
-          <button
-            onClick={generate}
-            disabled={loading || !description.trim()}
-            className="w-full py-2.5 bg-[var(--ca-accent)] text-white text-sm font-semibold rounded-lg hover:opacity-90 transition disabled:opacity-40"
-          >
-            {loading ? "Generating…" : "Generate Diagram"}
-          </button>
+          <Seg value={tab} onChange={setTab} options={[{ id: "studio", label: "AI Chart Studio" }, { id: "excel", label: "Excel Charts" }, { id: "flows", label: "Logic Maps" }]} />
         </div>
-
-        {spec && (
-          <button
-            onClick={exportSVG}
-            className="w-full py-2 text-xs border border-[var(--ca-border)] rounded-lg text-[var(--ca-text-2)] hover:border-blue-600 hover:text-blue-700 transition"
-          >
-            Export SVG
-          </button>
-        )}
-      </div>
-
-      <div>
-        {error && <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700 mb-4">{error}</div>}
-        {loading && (
-          <div className="flex items-center gap-3 bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-4">
-            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            <span className="text-sm text-[var(--ca-text-2)]">Generating diagram…</span>
-          </div>
-        )}
-        {spec ? (
-          <div className="flow-svg bg-[var(--ca-surface)] border border-[var(--ca-border)] rounded-xl p-5">
-            <FlowDiagram spec={spec} />
-          </div>
-        ) : !loading && (
-          <div className="flex flex-col items-center justify-center h-80 text-center text-[var(--ca-text-3)]">
-            <div className="text-5xl mb-4 opacity-30">🗺️</div>
-            <p className="text-sm">Describe a business model, process, or structure</p>
-            <p className="text-xs mt-1 opacity-60">AI generates institutional-quality flow diagrams as SVG</p>
-          </div>
-        )}
-      </div>
+      </header>
+      <div className={tab === "studio" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} /></div>
+      <div className={tab === "excel" ? "" : "hidden"}><ExcelTab custom={custom} setCustom={setCustom} /></div>
+      <div className={tab === "flows" ? "" : "hidden"}><FlowsTab branding={branding} addUsage={addUsage} /></div>
     </div>
   );
 }

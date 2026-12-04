@@ -1,0 +1,225 @@
+"use client";
+
+import { forwardRef, useMemo } from "react";
+import {
+  Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceArea, ReferenceDot,
+  ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
+} from "recharts";
+import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
+import { STYLES, fmtValue, timeTicks } from "@/lib/graphs/styles";
+import type { Branding, BuiltChart, HouseStyle, ResolvedSeries } from "@/lib/graphs/types";
+
+export interface ExhibitProps {
+  built: BuiltChart;
+  headline: string;
+  styleId: HouseStyle;
+  exhibitNo: number;
+  branding: Branding;
+  height?: number;
+  takeaways?: string[];   // rendered inside the exhibit only when exporting with takeaways
+}
+
+const fmtDay = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+
+const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function InstitutionalChart(
+  { built, headline, styleId, exhibitNo, branding, height = 380, takeaways },
+  ref,
+) {
+  const st = STYLES[styleId];
+  const cfg = built.config;
+  const hidden = new Set(cfg.series.filter((s) => s.hidden).map((s) => s.id));
+  const visible = built.series.filter((s) => !hidden.has(s.id) && s.points.length);
+  const hasLeft = visible.some((s) => s.axis === "left");
+  const hasRight = visible.some((s) => s.axis === "right");
+  const color = (s: ResolvedSeries) => st.palette[visible.indexOf(s) % st.palette.length];
+  const mixed = visible.some((s) => s.derived) && visible.some((s) => !s.derived);
+
+  const lastIdx = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const s of visible) for (let i = built.rows.length - 1; i >= 0; i--) if (built.rows[i][s.id] != null) { m[s.id] = i; break; }
+    return m;
+  }, [built.rows, visible]);
+
+  const tMin = (built.rows[0]?.t as number) ?? 0;
+  const tMax = (built.rows.at(-1)?.t as number) ?? 0;
+  const { ticks, fmt } = timeTicks(tMin, tMax);
+  const unitOf = (axis: "left" | "right") => [...new Set(visible.filter((s) => s.axis === axis).map((s) => s.unit))].join(" / ");
+  const leftUnit = unitOf("left"), rightUnit = unitOf("right");
+  const axisTick = { fontSize: 11, fill: st.axis, fontFamily: st.font };
+  const legendLabel = (s: ResolvedSeries) => `${s.label}${hasLeft && s.axis === "right" && !/rhs/i.test(s.label) ? " (rhs)" : ""}`;
+  const logOk = cfg.options.logScale && visible.every((s) => s.points.every((p) => p.v > 0));
+
+  const endLabel = (s: ResolvedSeries) => function EndLabel(props: { x?: number | string; y?: number | string; index?: number; value?: unknown }) {
+    if (!cfg.options.endLabels || props.index !== lastIdx[s.id] || props.x == null || props.y == null) return null;
+    const x = Number(props.x) + (hasRight ? 54 : 0), y = Number(props.y);
+    const text = fmtValue(Number(props.value), s.unit);
+    const w = text.length * 6.4 + 10;
+    return (
+      <g>
+        <rect x={x + 6} y={y - 9} width={w} height={18} rx={2} fill={color(s)} />
+        <text x={x + 11} y={y + 4} fontSize={11} fontWeight={600} fill="#fff" fontFamily={st.font}>{text}</text>
+      </g>
+    );
+  };
+
+  const tooltip = (
+    <Tooltip
+      cursor={{ stroke: st.muted, strokeDasharray: "3 3", strokeWidth: 1 }}
+      content={({ active, payload, label }) => {
+        if (!active || !payload?.length) return null;
+        return (
+          <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 6, padding: "8px 10px", boxShadow: "0 6px 20px rgba(12,27,56,0.12)", fontFamily: st.font, minWidth: 170 }}>
+            <div style={{ fontSize: 11, color: st.muted, marginBottom: 4 }}>{fmtDay(Number(label))}</div>
+            {payload.filter((p) => p.value != null).map((p) => {
+              const s = visible.find((v) => v.id === p.dataKey);
+              if (!s) return null;
+              return (
+                <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: st.text, lineHeight: "18px" }}>
+                  <span style={{ width: 10, height: 3, background: color(s), borderRadius: 2 }} />
+                  <span style={{ flex: 1 }}>{s.label}</span>
+                  <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fmtValue(Number(p.value), s.unit)}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      }}
+    />
+  );
+
+  const refLines: React.ReactNode[] = [];
+  if (cfg.transform === "rebase100") refLines.push(<ReferenceLine key="b100" y={100} yAxisId={hasLeft ? "left" : "right"} stroke={st.muted} strokeDasharray="4 3" strokeWidth={1} />);
+  if (["pct_from_start", "yoy", "drawdown"].includes(cfg.transform) || visible.some((s) => s.points.some((p) => p.v < 0) && s.points.some((p) => p.v > 0)))
+    refLines.push(<ReferenceLine key="zero" y={0} yAxisId={hasLeft ? "left" : "right"} stroke={st.axis} strokeWidth={1} />);
+
+  function timeChart() {
+    const ann = cfg.annotations.flatMap((a) => {
+      const t = Date.parse(`${a.date}T00:00:00Z`);
+      const row = built.rows.find((r) => r.t === t);
+      const s = visible.find((v) => row?.[v.id] != null);
+      return row && s ? [{ t, y: row[s.id] as number, s, label: a.label }] : [];
+    });
+    return (
+      <ComposedChart data={built.rows} margin={{ top: 18, right: cfg.options.endLabels ? 62 : 16, left: 0, bottom: 0 }}>
+        {cfg.options.gridlines && <CartesianGrid stroke={st.grid} vertical={false} />}
+        {built.recessions.map((r) => (
+          <ReferenceArea key={r.start} x1={Math.max(r.start, tMin)} x2={Math.min(r.end, tMax)} yAxisId={hasLeft ? "left" : "right"} fill="#94a3b8" fillOpacity={0.16} ifOverflow="hidden" />
+        ))}
+        <XAxis dataKey="t" type="number" scale="time" domain={[tMin, tMax]} ticks={ticks} tickFormatter={fmt}
+          tick={axisTick} tickLine={false} axisLine={{ stroke: st.axis, strokeWidth: 1 }} minTickGap={8} />
+        <YAxis yAxisId="left" hide={!hasLeft} orientation="left" tick={axisTick} tickLine={false} axisLine={false} width={52}
+          tickFormatter={(v) => fmtValue(v, leftUnit)} scale={logOk ? "log" : "auto"} domain={logOk ? ["auto", "auto"] : ["auto", "auto"]} allowDataOverflow={false} />
+        <YAxis yAxisId="right" hide={!hasRight} orientation="right" tick={axisTick} tickLine={false} axisLine={false} width={52}
+          tickFormatter={(v) => fmtValue(v, rightUnit)} domain={["auto", "auto"]} />
+        {refLines}
+        {tooltip}
+        {visible.map((s) => {
+          const render = cfg.chartType === "bar" ? "bar" : cfg.chartType === "area" ? "area" : cfg.chartType === "combo" ? s.render : "line";
+          const common = { dataKey: s.id, yAxisId: s.axis, isAnimationActive: false, name: s.label } as const;
+          if (render === "bar") return <Bar key={s.id} {...common} fill={color(s)} maxBarSize={14} />;
+          if (render === "area") return <Area key={s.id} {...common} type="linear" stroke={color(s)} fill={color(s)} fillOpacity={0.14} strokeWidth={2} connectNulls dot={false} label={endLabel(s)} />;
+          return <Line key={s.id} {...common} type="linear" stroke={color(s)} strokeWidth={visible.indexOf(s) === 0 ? 2.4 : 2} dot={false} connectNulls
+            strokeDasharray={mixed && s.derived ? "6 3" : undefined} label={endLabel(s)} activeDot={{ r: 3.5, strokeWidth: 0 }} />;
+        })}
+        {ann.map((a) => (
+          <ReferenceDot key={a.t} x={a.t} y={a.y} yAxisId={a.s.axis} r={3.5} fill="#fff" stroke={color(a.s)} strokeWidth={2} ifOverflow="extendDomain"
+            label={{ value: a.label, position: "top", fontSize: 10.5, fill: st.text, fontFamily: st.font, fontWeight: 600, offset: 9, stroke: "#fff", strokeWidth: 3, paintOrder: "stroke" }} />
+        ))}
+      </ComposedChart>
+    );
+  }
+
+  function snapshotChart() {
+    const data = built.snapshot ?? [];
+    const metricUnit = cfg.snapshotMetric === "latest" ? visible[0]?.unit ?? "" : "%";
+    return (
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 56, left: 8, bottom: 0 }} barCategoryGap="28%">
+        {cfg.options.gridlines && <CartesianGrid stroke={st.grid} horizontal={false} />}
+        <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v) => fmtValue(v, metricUnit)} />
+        <YAxis type="category" dataKey="label" tick={{ ...axisTick, fill: st.text }} tickLine={false} axisLine={{ stroke: st.axis }} width={150} />
+        <ReferenceLine x={0} stroke={st.axis} />
+        <Bar dataKey="value" isAnimationActive={false} radius={[0, 2, 2, 0]}>
+          {data.map((d) => <Cell key={d.id} fill={d.value >= 0 ? st.palette[0] : st.palette[4] ?? "#c4433b"} />)}
+          <LabelList dataKey="value" position="right" formatter={(v: unknown) => fmtValue(Number(v), metricUnit)} style={{ fontSize: 11, fill: st.text, fontWeight: 600, fontFamily: st.font }} />
+        </Bar>
+      </BarChart>
+    );
+  }
+
+  function scatterChart() {
+    const sc = built.scatter;
+    if (!sc) return <div />;
+    const [xs, ys] = visible;
+    const xsV = sc.points.map((p) => p.x);
+    const x0 = Math.min(...xsV), x1 = Math.max(...xsV);
+    const latest = sc.points.at(-1);
+    return (
+      <ScatterChart margin={{ top: 16, right: 24, left: 0, bottom: 18 }}>
+        {cfg.options.gridlines && <CartesianGrid stroke={st.grid} />}
+        <XAxis type="number" dataKey="x" name={xs?.label} tick={axisTick} tickLine={false} axisLine={{ stroke: st.axis }} domain={["auto", "auto"]}
+          tickFormatter={(v) => fmtValue(v, xs?.unit ?? "")} label={{ value: xs?.label, position: "insideBottom", offset: -12, fontSize: 11, fill: st.muted }} />
+        <YAxis type="number" dataKey="y" name={ys?.label} tick={axisTick} tickLine={false} axisLine={false} width={52} domain={["auto", "auto"]}
+          tickFormatter={(v) => fmtValue(v, ys?.unit ?? "")} />
+        <Scatter data={sc.points} fill={st.palette[1]} fillOpacity={0.45} isAnimationActive={false} />
+        <ReferenceLine segment={[{ x: x0, y: sc.intercept + sc.slope * x0 }, { x: x1, y: sc.intercept + sc.slope * x1 }]} stroke={st.palette[0]} strokeWidth={2} />
+        {latest && <ReferenceDot x={latest.x} y={latest.y} r={5} fill={st.accent} stroke="#fff" strokeWidth={1.5}
+          label={{ value: `Latest (${fmtDay(latest.t)})`, position: "top", fontSize: 10.5, fill: st.text, fontWeight: 600 }} />}
+      </ScatterChart>
+    );
+  }
+
+  const body = cfg.chartType === "snapshot" ? snapshotChart() : cfg.chartType === "scatter" ? scatterChart() : timeChart();
+  const showLegend = cfg.options.legend !== "none" && cfg.chartType !== "snapshot" && cfg.chartType !== "scatter";
+  const legend = showLegend && (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", margin: cfg.options.legend === "top" ? "0 0 6px" : "8px 0 0" }}>
+      {visible.map((s) => (
+        <span key={s.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: st.text }}>
+          <svg width="18" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke={color(s)} strokeWidth={cfg.chartType === "bar" ? 8 : 2.5}
+            strokeDasharray={mixed && s.derived ? "5 3" : undefined} /></svg>
+          {legendLabel(s)}
+        </span>
+      ))}
+    </div>
+  );
+  const scatterNote = cfg.chartType === "scatter" && built.scatter
+    ? `x: ${visible[0]?.label} · y: ${visible[1]?.label} · R² = ${built.scatter.r2.toFixed(2)}` : "";
+
+  return (
+    <div ref={ref} style={{ background: "#fff", fontFamily: st.font, color: st.text, padding: "22px 24px 16px", borderTop: st.topRule ? `${st.topRule}px solid ${st.accent}` : undefined }}>
+      <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3, letterSpacing: "-0.005em" }}>
+        <span style={{ color: st.accent }}>{st.label} {exhibitNo}: </span>{headline}
+      </div>
+      <div style={{ fontSize: 12, color: st.muted, marginTop: 3, marginBottom: 12 }}>{scatterNote || built.subtitle}</div>
+      {cfg.options.legend === "top" && legend}
+      {(leftUnit || rightUnit) && cfg.chartType !== "snapshot" && cfg.chartType !== "scatter" && (
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: st.muted, padding: "0 2px" }}>
+          <span>{hasLeft ? leftUnit : ""}</span><span>{hasRight ? rightUnit : ""}</span>
+        </div>
+      )}
+      <div style={{ width: "100%", height: cfg.chartType === "snapshot" ? Math.max(180, (built.snapshot?.length ?? 0) * 34 + 30) : height }}>
+        <ResponsiveContainer width="100%" height="100%">{body}</ResponsiveContainer>
+      </div>
+      {cfg.options.legend === "bottom" && legend}
+      {built.recessions.length > 0 && <div style={{ fontSize: 10.5, color: st.muted, marginTop: 4 }}>Shaded areas denote NBER US recessions.</div>}
+      {takeaways && takeaways.length > 0 && (
+        <ul style={{ margin: "12px 0 0", paddingLeft: 16, fontSize: 12, lineHeight: 1.5, color: st.text }}>
+          {takeaways.map((t, i) => <li key={i} style={{ marginBottom: 3 }}>{t}</li>)}
+        </ul>
+      )}
+      <div style={{ fontSize: 10.5, color: st.muted, marginTop: 8, lineHeight: 1.45 }}>
+        {built.sourceLine}
+      </div>
+      {branding.show && (
+        <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid #eceef2", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {branding.showLogo && <span style={{ display: "inline-flex", transform: "scale(0.62)", transformOrigin: "left center", width: 20 }}><CrossAssetLogo variant="mark" color="dark" /></span>}
+            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.02em", color: "#0c1b38" }}>{branding.tagline}</span>
+          </div>
+          <span style={{ fontSize: 10, color: st.muted, letterSpacing: "0.08em", textTransform: "uppercase" }}>{fmtDay(Date.now())}</span>
+        </div>
+      )}
+    </div>
+  );
+});
+
+export default InstitutionalChart;

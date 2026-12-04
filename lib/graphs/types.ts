@@ -1,196 +1,139 @@
-// ── Graph Builder — TypeScript types ─────────────────────────────────────────
+// Graph Builder — shared types. One ChartConfig drives every renderer, export and refinement.
 
-export type DataSource = "FRED" | "YahooFinance" | "Finnhub" | "BLS" | "BEA" | "Custom";
+export type Source = "FRED" | "Yahoo" | "Custom";
+export type Freq = "D" | "W" | "M" | "Q";
+export type ChartType = "line" | "area" | "bar" | "combo" | "scatter" | "snapshot";
+export type Transform = "level" | "rebase100" | "pct_from_start" | "yoy" | "drawdown";
+export type Range = "6M" | "1Y" | "2Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
+export type HouseStyle = "crossasset" | "goldman" | "jpmorgan" | "evercore" | "bofa" | "wellsfargo";
+export type SnapshotMetric = "total_return" | "cagr" | "volatility" | "max_drawdown" | "latest";
 
-export type ChartType =
-  | "line"
-  | "area"
-  | "bar"
-  | "bar_stacked"
-  | "combo"       // bar + line dual axis
-  | "scatter"
-  | "waterfall"
-  | "heatmap"
-  | "dot_plot";   // point estimate with range
-
-export type HouseStyle =
-  | "crossasset"
-  | "goldman_sachs"
-  | "jpmorgan"
-  | "evercore"
-  | "bofa"
-  | "wells_fargo";
-
-export type ExhibitPrefix = "Exhibit" | "Figure" | "Chart";
-
-// ── Data series (one source per series strictly) ──────────────────────────────
-
-export interface DataSeriesRequest {
-  id: string;             // unique within chart
-  label: string;          // display label
-  source: DataSource;
-  series_id: string;      // FRED id, YF ticker, BLS series, etc.
-  metric?: string;        // for YF: "close" | "volume" | "pe" | "eps" | ...
-  transform?: "pct_change" | "indexed_100" | "yoy" | "none";
+export interface SeriesDef {
+  id: string;            // stable key inside the chart (s1, s2, …)
+  source: Source;
+  code: string;          // Yahoo ticker, FRED id, or custom dataset name
+  label: string;
   axis: "left" | "right";
-  chart_type_override?: ChartType; // for combo charts
-  color?: string;         // optional override; house style supplies default
+  render?: "line" | "bar" | "area";
+  hidden?: boolean;      // fetched only to feed a derived series
 }
 
-export interface DataPoint {
-  date: string;
-  value: number;
+export interface DerivedDef {
+  id: string;
+  label: string;
+  op: "ratio" | "spread";
+  a: string;             // SeriesDef.id
+  b: string;
+  axis: "left" | "right";
 }
 
-export interface ResolvedSeries extends DataSeriesRequest {
-  data: DataPoint[];
-  unit: string;           // "%" | "$" | "bn" | "index" | ...
-  latest_value: number;
-  latest_date: string;
+export interface ChartOptions {
+  recessions: boolean;
+  endLabels: boolean;
+  logScale: boolean;
+  legend: "top" | "bottom" | "none";
+  gridlines: boolean;
+}
+
+export interface Annotation { date: string; label: string }
+
+export interface ChartConfig {
+  title: string;
+  chartType: ChartType;
+  series: SeriesDef[];
+  derived: DerivedDef[];
+  range: Range;
+  transform: Transform;
+  currency: "native" | "USD";
+  snapshotMetric?: SnapshotMetric;
+  options: ChartOptions;
+  annotations: Annotation[];
+}
+
+export interface Point { t: number; v: number } // t = epoch ms (UTC midnight)
+
+export interface ResolvedSeries {
+  id: string;
+  label: string;
+  source: Source;
+  code: string;
+  axis: "left" | "right";
+  render: "line" | "bar" | "area";
+  unit: string;          // after transform
+  currency: string | null;
+  freq: Freq;
+  points: Point[];
+  derived: boolean;
   error?: string;
 }
 
-// ── Chart proposal (output from idea agent) ───────────────────────────────────
-
-export interface ChartProposal {
+export interface SeriesStats {
   id: string;
-  chart_type: ChartType;
-  title: string;
-  subtitle?: string;
-  x_label: string;
-  y_left_label: string;
-  y_right_label?: string;
-  series: DataSeriesRequest[];
-  timeframe_years: number;
-  rationale: string;      // why this chart supports the thesis
-  insight: string;        // the "so what" — 1-2 sentences
-  difficulty: "simple" | "moderate" | "complex";
-  exhibit_number?: number;
-}
-
-// ── Fully built chart spec (output from research agent) ──────────────────────
-
-export interface ChartSpec {
-  proposal: ChartProposal;
-  resolved_series: ResolvedSeries[];
-  house_style: HouseStyle;
-  exhibit_prefix: ExhibitPrefix;
-  exhibit_number: number;
-  final_title: string;
-  final_subtitle?: string;
-  source_text: string;    // "Source: FRED, Goldman Sachs Research"
-  footnote?: string;
-  annotations: ChartAnnotation[];
-  insight_text: string;   // institutional commentary
-  branding: BrandingOptions;
-}
-
-export interface ChartAnnotation {
-  series_id: string;
-  date: string;
   label: string;
-  position: "top" | "bottom";
+  first: number; firstDate: string;
+  last: number; lastDate: string;
+  change: number;        // % change over window (levels) or abs change (rates)
+  cagr: number | null;
+  vol: number | null;    // annualized, %
+  maxDrawdown: number | null;
+  high: number; highDate: string;
+  low: number; lowDate: string;
 }
 
-export interface BrandingOptions {
-  show_footer: boolean;
-  author_name: string;    // "Yulian Syrotych"
-  firm_name: string;      // "CrossAsset"
-  tagline: string;        // "Yulian Syrotych × CrossAsset"
-  show_logo: boolean;
+export interface Fact { id: string; text: string }
+
+export interface BuiltChart {
+  config: ChartConfig;
+  series: ResolvedSeries[];
+  rows: Record<string, number | null>[]; // aligned frame: { t, [seriesId]: value }
+  stats: SeriesStats[];
+  facts: Fact[];
+  subtitle: string;      // deterministic: units, transform, currency, frequency
+  sourceLine: string;
+  recessions: { start: number; end: number }[];
+  snapshot?: { id: string; label: string; value: number }[];
+  scatter?: { points: { x: number; y: number; t: number }[]; slope: number; intercept: number; r2: number };
+  warnings: string[];
 }
 
-// ── Flow diagram types (Tab 3) ────────────────────────────────────────────────
+export interface Commentary {
+  headline: string;
+  bullets: { text: string; facts: string[] }[];
+  followUps: string[];
+  model: string;
+}
 
-export type FlowNodeType =
-  | "entity"      // company, product, market
-  | "process"     // action, step
-  | "metric"      // KPI, number callout
-  | "decision"    // yes/no branch
-  | "external";   // external player (customer, supplier)
-
-export interface FlowNode {
+export interface Proposal {
   id: string;
-  type: FlowNodeType;
-  label: string;
-  sublabel?: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  color?: string;
+  angle: string;         // why this view supports the thesis
+  config: ChartConfig;
+  preview: { id: string; label: string; points: [number, number][] }[]; // sparkline
+  verified: boolean;
+  warnings: string[];
 }
 
-export interface FlowEdge {
-  id: string;
-  from: string;
-  to: string;
-  label?: string;
-  style?: "solid" | "dashed" | "dotted";
-  arrow: "forward" | "bidirectional" | "none";
-}
+export interface CustomDataset { name: string; points: Point[]; unit?: string }
 
-export interface FlowDiagramSpec {
+export interface Branding { show: boolean; author: string; tagline: string; showLogo: boolean }
+
+// ── Flows ─────────────────────────────────────────────────────────────────────
+
+export type FlowKind = "business_model" | "value_chain" | "decision_tree" | "market_map" | "process" | "bridge";
+
+export interface FlowNode { id: string; label: string; sub?: string; kind: "core" | "actor" | "asset" | "metric" | "risk" | "decision"; lane?: string }
+export interface FlowEdge { from: string; to: string; label?: string; kind: "flow" | "money" | "risk" | "control" }
+export interface BridgeStep { label: string; value: number; kind: "start" | "delta" | "subtotal" | "end" }
+
+export interface FlowSpec {
+  kind: FlowKind;
   title: string;
-  subtitle?: string;
+  subtitle: string;
+  orientation: "LR" | "TB";
   nodes: FlowNode[];
   edges: FlowEdge[];
-  layout: "left_right" | "top_down" | "radial";
-  diagram_type: "business_model" | "supply_chain" | "decision_tree" | "org_chart" | "market_map" | "process_flow";
-  source_text?: string;
-  branding: BrandingOptions;
-}
-
-// ── Excel-style chart types (Tab 2) ──────────────────────────────────────────
-
-export interface ExcelChartSpec {
-  chart_type: "line" | "bar" | "bar_stacked" | "combo" | "scatter";
-  title: string;
-  series: DataSeriesRequest[];
-  resolved_series?: ResolvedSeries[];
-  show_data_table: boolean;
-  show_legend: boolean;
-  show_gridlines: boolean;
-}
-
-// ── API request/response shapes ───────────────────────────────────────────────
-
-export interface IdeaRequest {
-  idea: string;
-  enabled_sources: DataSource[];
-  house_style: HouseStyle;
-  custom_data?: { name: string; rows: { date: string; value: number }[] }[];
-}
-
-export interface IdeaResponse {
-  thesis_summary: string;
-  timeframe: string;
-  proposals: ChartProposal[];
-  model_used: string;
-}
-
-export interface ResearchRequest {
-  proposal: ChartProposal;
-  house_style: HouseStyle;
-  branding: BrandingOptions;
-  custom_data?: { name: string; rows: { date: string; value: number }[] }[];
-  user_feedback?: string;
-}
-
-export interface ResearchResponse {
-  chart_spec: ChartSpec;
-  model_used: string;
-  tokens_used: number;
-}
-
-export interface FlowRequest {
-  description: string;
-  diagram_type: FlowDiagramSpec["diagram_type"];
-  branding: BrandingOptions;
-  document_text?: string;
-}
-
-export interface ExportRequest {
-  chart_spec: ChartSpec;
-  format: "excel" | "code";
+  groups: { name: string; items: { label: string; sub?: string }[] }[]; // market map
+  bridge: BridgeStep[];
+  unit: string;
+  takeaway: string;
+  source: string;
 }
