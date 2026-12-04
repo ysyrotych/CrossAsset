@@ -17,7 +17,7 @@ export const W = 728;
 /** Notes format: the feed shows images ~475px wide, so type is enlarged and plots made taller. */
 export const Format = createContext<{ k: number; tall: number }>({ k: 1, tall: 1 });
 export const C = {
-  navy: "#1f3864", navy2: "#2f4f86", blue: "#3d5f99", sky: "#b4c1d1", gold: "#9aa0a8", teal: "#6d8bb3", burgundy: "#1f3864",
+  navy: "#1f3864", navy2: "#2f4f86", blue: "#3d5f99", sky: "#c8cdd5", gold: "#9aa0a8", teal: "#6d8bb3", burgundy: "#1f3864",
   gray: "#c4c8ce", grid: "#e6e8eb", sub: "#141414", muted: "#6b6f76", axis: "#8a9099", paper: "#ffffff", tint: "#f4f6f9", ink: "#141414",
 };
 export const FONT = STYLES.crossasset.font;
@@ -574,14 +574,14 @@ function Fig8({ p, emp, ...f }: FigProps) {
 
 // ── Figure 9: beta-implied moves ───────────────────────────────────────────
 function Fig9({ p, ...f }: FigProps) {
-  const ws = list(p, "weights", [50, 30, 15, 5]), bs = list(p, "betas", [2.8, 1.6, 1.1, 0.7]), names = strs(p, "categories", ["Speculative AI", "Growth technology", "Cyclical businesses", "Defensive equities"]);
+  const ws = list(p, "weights", [50, 30, 15, 5]), bs = list(p, "betas", [2.8, 1.6, 1.1, 0.7]);
   const beta = ws.reduce((s, w, i) => s + (w / 100) * (bs[i] ?? 0), 0);
   const up = num(p, "mktUp", 12), dn = num(p, "mktDown", -7.5), port = num(p, "portfolio", 35);
   const groups = [{ k: `Market rally (S&P ${sgn(up)})`, a: port, b: beta * up }, { k: `Market decline (S&P ${sgn(dn)})`, a: -port, b: beta * dn }];
   const lim = Math.max(...groups.flatMap((g) => [Math.abs(g.a), Math.abs(g.b)])) * 1.3, t = niceTicks(-lim, lim, 6);
   return (
     <Frame {...f} subtitle={f.subtitle || `Hypothetical portfolio with weighted beta ${beta.toFixed(2)}; beta-implied move = β × market return`} note={f.note || "Simplified sensitivity calculation, not formal performance attribution."}>
-      <Legend items={[{ label: "Portfolio return", color: C.ink, box: true }, { label: `Beta-implied market-related move (β = ${beta.toFixed(2)})`, color: C.sky, box: true }]} />
+      <Legend items={[{ label: "Portfolio return", color: C.navy, box: true }, { label: `Beta-implied market-related move (β = ${beta.toFixed(2)})`, color: C.sky, box: true }]} />
       <XY h={300} x={{ domain: [0, 2], ticks: [], grid: false }} y={{ domain: [t[0], t[t.length - 1]], ticks: t, fmt: (v) => `${v}%` }} zero>
         {(sx, sy) => groups.map((g, i) => {
           const cx = sx(i + 0.5);
@@ -598,9 +598,6 @@ function Fig9({ p, ...f }: FigProps) {
           );
         })}
       </XY>
-      <div style={{ fontSize: 11, color: C.sub, marginTop: 6 }}>
-        Portfolio beta {beta.toFixed(2)} = {names.map((n, i) => `${n} ${ws[i]}% × ${(bs[i] ?? 0).toFixed(2)}`).join(" + ")}
-      </div>
     </Frame>
   );
 }
@@ -616,15 +613,15 @@ export function SplitBars({ p, big = false }: { p: Params; big?: boolean }) {
   const row = (label: string, a: number, b: number) => (
     <div style={{ marginBottom: big ? 22 : 16 }}>
       <div style={{ fontSize: big ? 14 : 12.5, fontWeight: 700, marginBottom: 6, color: C.ink }}>{label}</div>
-      <div style={{ display: "flex", height: big ? 64 : 48, borderRadius: 4, overflow: "hidden" }}>
-        <div style={{ width: `${a * 100}%`, background: C.navy, color: "#fff", display: "flex", alignItems: "center", paddingLeft: 14, fontSize: big ? 26 : 20, fontWeight: 800 }}>{Math.round(a * 100)}%</div>
-        <div style={{ width: `${b * 100}%`, background: C.sky, color: C.ink, display: "flex", alignItems: "center", justifyContent: b < 0.12 ? "center" : "flex-start", paddingLeft: b < 0.12 ? 0 : 14, fontSize: big ? (b < 0.12 ? 15 : 26) : b < 0.12 ? 12 : 20, fontWeight: 800 }}>{Math.round(b * 100)}%</div>
+      <div style={{ display: "flex", height: big ? 64 : 48, overflow: "hidden" }}>
+        <div style={{ width: `${a * 100}%`, background: C.navy, color: "#fff", display: "flex", alignItems: "center", paddingLeft: 14, fontSize: big ? 20 : 16, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{Math.round(a * 100)}%</div>
+        <div style={{ width: `${b * 100}%`, background: C.sky, color: C.ink, display: "flex", alignItems: "center", justifyContent: b < 0.12 ? "center" : "flex-start", paddingLeft: b < 0.12 ? 0 : 14, fontSize: big ? 20 : 16, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{Math.round(b * 100)}%</div>
       </div>
     </div>
   );
   return (
     <div>
-      <Legend items={[{ label: `Asset A, ${pct(s.vA, 0)} volatility`, color: C.ink, box: true }, { label: `Asset B, ${pct(s.vB, 0)} volatility`, color: C.sky, box: true }]} />
+      <Legend items={[{ label: `Asset A, ${pct(s.vA, 0)} volatility`, color: C.navy, box: true }, { label: `Asset B, ${pct(s.vB, 0)} volatility`, color: C.sky, box: true }]} />
       {row("Share of capital", s.wA, s.wB)}
       {row("Share of portfolio risk (variance)", s.rcA, s.rcB)}
     </div>
@@ -668,7 +665,7 @@ function Fig11({ p, emp, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || (emp ? `Equal 20% capital weights; contribution to variance from the daily covariance matrix, ${date(emp.from)} to ${date(emp.to)}` : "")} source={emp ? "Source: Yahoo Finance adjusted closes; CALC. Negative values reduce portfolio variance." : undefined}>
       <NeedsData emp={emp} />
-      {emp && <><Legend items={[{ label: "Capital weight", color: C.gray, box: true }, { label: "Contribution to portfolio variance", color: C.ink, box: true }]} />
+      {emp && <><Legend items={[{ label: "Capital weight", color: C.gray, box: true }, { label: "Contribution to portfolio variance", color: C.navy, box: true }]} />
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <RCBars names={tech} rc={emp.techRC} title="Technology portfolio" vol={emp.techVol} />
           <RCBars names={cross} rc={emp.crossRC} title="Cross-asset portfolio" vol={emp.crossVol} />
@@ -783,7 +780,7 @@ function Fig15({ p, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `Two hypothetical one-day loss distributions with the same 95% VaR (${usd(V)}): normal vs fat-tailed (Student-t, 3 d.f.), both properly normalized`}
       note={f.note || "Expected Shortfall in closed form: normal σ·φ(z)/α; Student-t s·((ν + t²)/(ν − 1))·f(t)/α, α = 5%."}>
-      <Legend items={[{ label: `Normal, ES ${usd(d.normal.es)}`, color: C.teal }, { label: `Fat-tailed, ES ${usd(d.fat.es)}`, color: C.ink }]} />
+      <Legend items={[{ label: `Normal, ES ${usd(d.normal.es)}`, color: C.teal }, { label: `Fat-tailed, ES ${usd(d.fat.es)}`, color: C.navy }]} />
       <XY h={320} x={{ domain: [xs[0], xs[xs.length - 1]], fmt: usd, label: "One-day loss" }} y={{ domain: [0, ymax], ticks: [], hide: true, label: "Probability" }}>
         {(sx, sy) => (
           <>
