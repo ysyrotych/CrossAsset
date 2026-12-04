@@ -1,13 +1,13 @@
 "use client";
 
-import { forwardRef, useMemo } from "react";
+import { forwardRef, useMemo, useRef } from "react";
 import {
   Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceArea, ReferenceDot,
   ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
 import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
 import { STYLES, fmtValue, timeTicks } from "@/lib/graphs/styles";
-import type { Branding, BuiltChart, HouseStyle, ResolvedSeries } from "@/lib/graphs/types";
+import type { Branding, BuiltChart, ChartElement, HouseStyle, ResolvedSeries } from "@/lib/graphs/types";
 
 export interface ExhibitProps {
   built: BuiltChart;
@@ -17,12 +17,39 @@ export interface ExhibitProps {
   branding: Branding;
   height?: number;
   takeaways?: string[];   // rendered inside the exhibit only when exporting with takeaways
+  takeawaysSide?: boolean; // Morgan Stanley-style "Key takeaways" panel beside the chart
+  endLabelMode?: "value" | "name";  // JPM-style "Series, value" callouts at line ends
+  elements?: ChartElement[];
+  onMoveNote?: (id: string, x: number, y: number) => void; // present on screen only → notes draggable
+}
+
+const dayMs = 864e5;
+const tOf = (d: string) => Date.parse(`${d}T00:00:00Z`);
+// Time-based trailing mean so the window means the same thing for daily, weekly or monthly data.
+function movingAvg(rows: Record<string, number | null>[], id: string, months: number) {
+  const win = months * 30.44 * dayMs; const out: (number | null)[] = []; const q: { t: number; v: number }[] = []; let sum = 0, head = 0;
+  for (const r of rows) {
+    const v = r[id], t = r.t as number;
+    if (v != null) { q.push({ t, v }); sum += v; }
+    while (head < q.length && q[head].t <= t - win) { sum -= q[head].v; head++; }
+    const n = q.length - head;
+    out.push(v != null && n > 0 && q[head].t <= t - win * 0.9 + 31 * dayMs ? sum / n : null);
+  }
+  return out;
+}
+function trendLine(rows: Record<string, number | null>[], id: string) {
+  const pts = rows.filter((r) => r[id] != null).map((r) => [(r.t as number) / dayMs, r[id] as number]);
+  if (pts.length < 3) return rows.map(() => null);
+  const n = pts.length, mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
+  const b = pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / (pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0) || 1);
+  const t0 = pts[0][0], t1 = pts[n - 1][0];
+  return rows.map((r) => { const x = (r.t as number) / dayMs; return x >= t0 && x <= t1 ? my + b * (x - mx) : null; });
 }
 
 const fmtDay = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 
 const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function InstitutionalChart(
-  { built, headline, styleId, exhibitNo, branding, height = 380, takeaways },
+  { built, headline, styleId, exhibitNo, branding, height = 380, takeaways, takeawaysSide, endLabelMode = "value", elements = [], onMoveNote },
   ref,
 ) {
   const st = STYLES[styleId];
@@ -50,6 +77,16 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
     return m;
   }, [built.rows, visible]);
 
+  const overlays = useMemo(() => elements.flatMap((e) => {
+    if (e.kind !== "ma" && e.kind !== "trend") return [];
+    const base = visible.find((v) => v.id === e.series);
+    if (!base || (built.xKind ?? "time") !== "time") return [];
+    return [{ key: `__${e.id}`, base, label: e.kind === "ma" ? `${base.label}: ${e.months}m moving avg` : `${base.label}: linear trend`,
+      vals: e.kind === "ma" ? movingAvg(built.rows, base.id, e.months) : trendLine(built.rows, base.id) }];
+  }), [elements, visible, built.rows, built.xKind]);
+  const rowsX = useMemo(() => (overlays.length ? built.rows.map((r, i) => { const o = { ...r }; for (const ov of overlays) o[ov.key] = ov.vals[i]; return o; }) : built.rows), [built.rows, overlays]);
+  const plotRef = useRef<HTMLDivElement>(null);
+
   const tMin = (built.rows[0]?.t as number) ?? 0;
   const tMax = (built.rows.at(-1)?.t as number) ?? 0;
   const MONTH_STARTS = [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
@@ -74,7 +111,8 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   const endLabel = (s: ResolvedSeries) => function EndLabel(props: { x?: number | string; y?: number | string; index?: number; value?: unknown }) {
     if (!cfg.options.endLabels || props.index !== lastIdx[s.id] || props.x == null || props.y == null) return null;
     const x = Number(props.x) + (hasRight ? 54 : 0), y = Number(props.y);
-    const text = fmtValue(Number(props.value), s.unit);
+    const short = s.label.replace(/\s*\(.*?\)\s*/g, " ").trim();
+    const text = endLabelMode === "name" ? `${short.length > 22 ? short.slice(0, 21) + "…" : short}, ${fmtValue(Number(props.value), s.unit)}` : fmtValue(Number(props.value), s.unit);
     const w = text.length * 6.4 + 10;
     return (
       <g>
@@ -121,6 +159,35 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   if (xKind === "time" && cfg.transform !== "zscore" && (["pct_from_start", "yoy", "drawdown"].includes(cfg.transform) || visible.some((s) => s.points.some((p) => p.v < 0) && s.points.some((p) => p.v > 0))))
     refLines.push(<ReferenceLine key="zero" y={0} yAxisId={hasLeft ? "left" : "right"} stroke={st.axis} strokeWidth={1} />);
 
+  const yAx = (a: "left" | "right") => (a === "right" && hasRight ? "right" : hasLeft ? "left" : "right");
+  const isTime = xKind === "time";
+  const elementMarks: React.ReactNode[] = elements.flatMap((e) => {
+    const lbl = (value: string, position: string) => (value ? { value, position, fontSize: 10, fill: st.text, fontFamily: st.font, fontWeight: 600, stroke: "#fff", strokeWidth: 3, paintOrder: "stroke" } : undefined);
+    if (e.kind === "hline") return [<ReferenceLine key={e.id} y={e.y} yAxisId={yAx(e.axis)} stroke={st.text} strokeWidth={1} strokeDasharray="4 3" ifOverflow="extendDomain" label={lbl(e.label, "insideTopRight") as never} />];
+    if (e.kind === "avg") {
+      const s = visible.find((v) => v.id === e.series); if (!s) return [];
+      const vals = built.rows.map((r) => r[s.id]).filter((v): v is number => v != null); if (!vals.length) return [];
+      const m = vals.reduce((a, b) => a + b, 0) / vals.length;
+      return [<ReferenceLine key={e.id} y={m} yAxisId={yAx(s.axis)} stroke={color(s)} strokeWidth={1} strokeDasharray="2 3" label={lbl(`${s.label.split(" (")[0]} avg: ${fmtValue(m, s.unit)}`, "insideBottomRight") as never} />];
+    }
+    if (!isTime) return [];
+    if (e.kind === "vline") { const t = tOf(e.date); if (t < tMin || t > tMax) return [];
+      return [<ReferenceLine key={e.id} x={t} yAxisId={yAx("left")} stroke={st.text} strokeWidth={1} strokeDasharray="3 3" label={lbl(e.label, "insideTopLeft") as never} />]; }
+    if (e.kind === "shade") { const a = Math.max(tOf(e.from), tMin), b = Math.min(tOf(e.to), tMax); if (!(b > a)) return [];
+      return [<ReferenceArea key={e.id} x1={a} x2={b} yAxisId={yAx("left")} fill={st.accent} fillOpacity={0.08} stroke="none" ifOverflow="hidden" label={lbl(e.label, "insideTop") as never} />]; }
+    return [];
+  });
+  const notes = elements.filter((e): e is Extract<ChartElement, { kind: "note" }> => e.kind === "note");
+  const dragNote = (e: React.PointerEvent, id: string) => {
+    if (!onMoveNote || !plotRef.current) return;
+    e.preventDefault(); e.stopPropagation();
+    const box = plotRef.current.getBoundingClientRect();
+    const el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId);
+    const mv = (ev: PointerEvent) => onMoveNote(id, Math.min(0.98, Math.max(0, (ev.clientX - box.left) / box.width)), Math.min(0.98, Math.max(0, (ev.clientY - box.top) / box.height)));
+    const up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); };
+    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up);
+  };
+
   function timeChart() {
     const ann = cfg.annotations.flatMap((a) => {
       const t = Date.parse(`${a.date}T00:00:00Z`);
@@ -133,7 +200,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
       return row && s ? [{ t, y: row[s.id] as number, s, label: a.label }] : [];
     });
     return (
-      <ComposedChart data={built.rows} margin={{ top: 18, right: cfg.options.endLabels ? 62 : 16, left: 0, bottom: 0 }}>
+      <ComposedChart data={rowsX} margin={{ top: 18, right: cfg.options.endLabels ? (endLabelMode === "name" ? 150 : 62) : 16, left: 0, bottom: 0 }}>
         {cfg.options.gridlines && <CartesianGrid stroke={st.grid} vertical={false} />}
         {built.recessions.map((r) => (
           <ReferenceArea key={r.start} x1={Math.max(r.start, tMin)} x2={Math.min(r.end, tMax)} yAxisId={hasLeft ? "left" : "right"} fill="#94a3b8" fillOpacity={0.16} ifOverflow="hidden" />
@@ -147,6 +214,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
         {built.band && <Area dataKey={(r: Record<string, number | null>) => (r.lo != null && r.hi != null ? [r.lo, r.hi] : null)} yAxisId="left"
           stroke="none" fill={st.palette[1] ?? "#94a3b8"} fillOpacity={0.14} isAnimationActive={false} name={built.band.label} />}
         {refLines}
+        {elementMarks}
         {tooltip}
         {visible.map((s) => {
           const render = cfg.chartType === "bar" ? "bar" : cfg.chartType === "area" ? "area" : cfg.chartType === "combo" ? s.render : "line";
@@ -157,6 +225,9 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
             strokeOpacity={s.emphasis === "muted" ? 0.75 : 1}
             strokeDasharray={dash(s) ?? (mixed && s.derived && !s.emphasis ? "6 3" : undefined)} label={endLabel(s)} activeDot={{ r: 3.5, strokeWidth: 0 }} />;
         })}
+        {overlays.map((ov) => (
+          <Line key={ov.key} dataKey={ov.key} yAxisId={ov.base.axis} type="linear" stroke={color(ov.base)} strokeWidth={1.4} strokeDasharray="5 3" dot={false} connectNulls isAnimationActive={false} activeDot={false} name={ov.label} />
+        ))}
         {ann.map((a) => (
           <ReferenceDot key={a.t} x={a.t} y={a.y} yAxisId={a.s.axis} r={3.5} fill="#fff" stroke={color(a.s)} strokeWidth={2} ifOverflow="extendDomain"
             label={{ value: a.label, position: "top", fontSize: 10.5, fill: st.text, fontFamily: st.font, fontWeight: 600, offset: 9, stroke: "#fff", strokeWidth: 3, paintOrder: "stroke" }} />
@@ -215,6 +286,11 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
           {legendLabel(s)}
         </span>
       ))}
+      {overlays.map((ov) => (
+        <span key={ov.key} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: st.text }}>
+          <svg width="18" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke={color(ov.base)} strokeWidth={1.5} strokeDasharray="4 2" /></svg>{ov.label}
+        </span>
+      ))}
       {built.band && (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: st.text }}>
           <span style={{ width: 18, height: 8, background: st.palette[1] ?? "#94a3b8", opacity: 0.25 }} />{built.band.label}
@@ -225,24 +301,44 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   const scatterNote = cfg.chartType === "scatter" && built.scatter
     ? `x: ${visible[0]?.label} · y: ${visible[1]?.label} · R² = ${built.scatter.r2.toFixed(2)}` : "";
 
+  const side = !!(takeawaysSide && takeaways?.length);
   return (
     <div ref={ref} style={{ background: "#fff", fontFamily: st.font, color: st.text, padding: "22px 24px 16px", borderTop: st.topRule ? `${st.topRule}px solid ${st.accent}` : undefined }}>
       <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3, letterSpacing: "-0.005em" }}>
         {exhibitNo > 0 && <span style={{ color: st.accent }}>{st.label} {exhibitNo}: </span>}{headline}
       </div>
       <div style={{ fontSize: 12, color: st.muted, marginTop: 3, marginBottom: 12 }}>{scatterNote || built.subtitle}</div>
+      <div style={side ? { display: "grid", gridTemplateColumns: "minmax(0,1fr) 250px", gap: 20, alignItems: "start" } : undefined}>
+      <div style={{ minWidth: 0 }}>
       {cfg.options.legend === "top" && legend}
       {(leftUnit || rightUnit) && cfg.chartType !== "snapshot" && cfg.chartType !== "scatter" && (
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: st.muted, padding: "0 2px" }}>
           <span>{hasLeft ? leftUnit : ""}</span><span>{hasRight ? rightUnit : ""}</span>
         </div>
       )}
-      <div style={{ width: "100%", height: cfg.chartType === "snapshot" ? Math.max(180, (built.snapshot?.length ?? 0) * 34 + 30) : height }}>
+      <div ref={plotRef} style={{ position: "relative", width: "100%", height: cfg.chartType === "snapshot" ? Math.max(180, (built.snapshot?.length ?? 0) * 34 + 30) : height }}>
         <ResponsiveContainer width="100%" height="100%">{body}</ResponsiveContainer>
+        {notes.map((n) => (
+          <div key={n.id} onPointerDown={(e) => dragNote(e, n.id)}
+            style={{ position: "absolute", left: `${n.x * 100}%`, top: `${n.y * 100}%`, maxWidth: 220, background: "rgba(255,255,255,0.94)", border: `1px solid ${st.grid}`, borderLeft: `2px solid ${st.accent}`,
+              padding: "4px 7px", fontSize: 10.5, lineHeight: 1.35, color: st.text, fontFamily: st.font, cursor: onMoveNote ? "move" : undefined, userSelect: "none", touchAction: "none" }}>
+            {n.text}
+          </div>
+        ))}
       </div>
       {cfg.options.legend === "bottom" && legend}
       {built.recessions.length > 0 && <div style={{ fontSize: 10.5, color: st.muted, marginTop: 4 }}>Shaded areas denote NBER US recessions.</div>}
-      {takeaways && takeaways.length > 0 && (
+      </div>
+      {side && (
+        <div style={{ background: "#f4f6f9", border: `1px solid ${st.grid}`, borderRadius: 10, padding: "14px 16px" }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: st.accent, textAlign: "center", marginBottom: 8 }}>Key takeaways</div>
+          <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.5 }}>
+            {takeaways!.map((t, i) => <li key={i} style={{ marginBottom: 6 }}>{t}</li>)}
+          </ul>
+        </div>
+      )}
+      </div>
+      {!side && takeaways && takeaways.length > 0 && (
         <ul style={{ margin: "12px 0 0", paddingLeft: 16, fontSize: 12, lineHeight: 1.5, color: st.text }}>
           {takeaways.map((t, i) => <li key={i} style={{ marginBottom: 3 }}>{t}</li>)}
         </ul>

@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import InstitutionalChart from "@/components/graphs/InstitutionalChart";
-import ExcelChart, { type ExcelType } from "@/components/graphs/ExcelChart";
-import FlowDiagram, { type FlowLabelMode } from "@/components/graphs/FlowDiagram";
-import { STYLES } from "@/lib/graphs/styles";
+import ExcelChart, { type ExcelDesign, type ExcelType } from "@/components/graphs/ExcelChart";
+import FlowDiagram, { type FlowEditor, type FlowLabelMode, type FlowSel } from "@/components/graphs/FlowDiagram";
+import { arrange, layoutFlow, type Positions } from "@/lib/graphs/layout";
+import { EXCEL_COLOR_MODES, EXCEL_LOOKS, EXCEL_THEMES, STYLES, excelPalette, type ExcelColorMode } from "@/lib/graphs/styles";
 import { copyPNG, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
-  Branding, BuiltChart, ChartConfig, ChartType, Commentary, CustomDataset, FlowKind, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
+  Branding, BuiltChart, ChartConfig, ChartElement, ChartType, Commentary, CustomDataset, FlowEdge, FlowKind, FlowNode, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
 } from "@/lib/graphs/types";
 
 // ── Shared bits ──────────────────────────────────────────────────────────────
@@ -214,6 +215,128 @@ function SeriesSearch({ onPick, custom }: { onPick: (h: Hit) => void; custom: Cu
   );
 }
 
+// ── "Add to chart" — reference lines, events, shading, notes, overlays, series ──
+
+type AddKind = "series" | "derived" | "hline" | "vline" | "shade" | "note" | "callout" | "ma" | "trend" | "avg";
+const ADD_KINDS: { id: AddKind; label: string; time?: boolean; hint: string }[] = [
+  { id: "series", label: "Series", hint: "Fetch another index, stock, rate or your upload" },
+  { id: "derived", label: "Ratio / spread", hint: "Relative performance or a spread between two lines" },
+  { id: "hline", label: "Level line", hint: "Target, threshold or consensus level" },
+  { id: "avg", label: "Average line", hint: "Period mean of a series, labelled" },
+  { id: "vline", label: "Event line", time: true, hint: "Vertical marker — Fed cut, earnings, election" },
+  { id: "shade", label: "Shaded period", time: true, hint: "Estimates / forecast window, QE, a regime" },
+  { id: "callout", label: "Point callout", time: true, hint: "Dot + label on the line at a date" },
+  { id: "ma", label: "Moving average", time: true, hint: "Trailing mean over N months, dashed" },
+  { id: "trend", label: "Trend line", time: true, hint: "Least-squares trend over the window" },
+  { id: "note", label: "Text note", hint: "Boxed comment you can drag anywhere" },
+];
+
+function AddToChart({ built, custom, elements, setElements, onAddSeries, onAddDerived, onAddCallout, busy }: {
+  built: BuiltChart; custom: CustomDataset[]; elements: ChartElement[]; setElements: (e: ChartElement[]) => void;
+  onAddSeries: (h: Hit, axis: "left" | "right") => void; onAddDerived: (op: "ratio" | "spread", a: string, b: string) => void;
+  onAddCallout: (date: string, label: string) => void; busy: boolean;
+}) {
+  const [open, setOpen] = useState<AddKind | null>(null);
+  const isTime = (built.xKind ?? "time") === "time" && !["snapshot", "scatter"].includes(built.config.chartType);
+  const series = built.series.filter((s) => s.points.length && !built.config.series.find((d) => d.id === s.id)?.hidden);
+  const lastDate = built.rows.length ? new Date(built.rows.at(-1)!.t as number).toISOString().slice(0, 10) : "";
+  const firstDate = built.rows.length ? new Date(built.rows[0].t as number).toISOString().slice(0, 10) : "";
+  const lastVal = (() => { const s = series[0]; if (!s) return 0; for (let i = built.rows.length - 1; i >= 0; i--) if (built.rows[i][s.id] != null) return +(built.rows[i][s.id] as number).toFixed(2); return 0; })();
+  const [f, setF] = useState({ label: "", y: "", axis: "left" as "left" | "right", date: "", from: "", to: "", text: "", series: "", b: "", months: 12, op: "ratio" as "ratio" | "spread" });
+  const id = () => `e${Date.now().toString(36)}`;
+  const add = (e: ChartElement) => { setElements([...elements, e]); setOpen(null); setF({ ...f, label: "", text: "" }); };
+  const sid = f.series || series[0]?.id || "";
+  const describe = (e: ChartElement) => {
+    const nm = (x: string) => series.find((s) => s.id === x)?.label ?? x;
+    switch (e.kind) {
+      case "hline": return `Level ${e.y}${e.label ? ` · ${e.label}` : ""}`;
+      case "vline": return `Event ${e.date}${e.label ? ` · ${e.label}` : ""}`;
+      case "shade": return `Shade ${e.from} → ${e.to}${e.label ? ` · ${e.label}` : ""}`;
+      case "note": return `Note · ${e.text.slice(0, 30)}`;
+      case "ma": return `${e.months}m MA · ${nm(e.series)}`;
+      case "trend": return `Trend · ${nm(e.series)}`;
+      case "avg": return `Average · ${nm(e.series)}`;
+    }
+  };
+  const sel = (v: string, on: (v: string) => void) => (
+    <select value={v} onChange={(e) => on(e.target.value)} className="h-8 rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]">
+      {series.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+    </select>
+  );
+  const field = "h-8 rounded-lg border border-[#e5e7eb] px-2 text-[12.5px] outline-none focus:border-[#2f6fde]";
+
+  return (
+    <div className={`${card} px-4 py-3`}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={`${label} mr-1`}>Add to chart</span>
+        {ADD_KINDS.filter((k) => !k.time || isTime).map((k) => (
+          <button key={k.id} title={k.hint} onClick={() => setOpen(open === k.id ? null : k.id)} disabled={busy && (k.id === "series" || k.id === "derived")}
+            className={`h-7 rounded-full border px-2.5 text-[12px] disabled:opacity-40 ${open === k.id ? "border-[#2f6fde] bg-[#eef3fc] text-[#173a7a]" : "border-[#e5e7eb] text-[#374151] hover:border-[#2f6fde]"}`}>＋ {k.label}</button>
+        ))}
+      </div>
+      {open && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[#f6f8fb] p-2.5">
+          <span className="text-[11.5px] text-[#6b7280]">{ADD_KINDS.find((k) => k.id === open)?.hint}</span>
+          {open === "series" && (
+            <div className="flex w-full items-center gap-2">
+              <div className="flex-1"><SeriesSearch custom={custom} onPick={(h) => { onAddSeries(h, f.axis); setOpen(null); }} /></div>
+              <Seg size="xs" value={f.axis} options={[{ id: "left", label: "Left axis" }, { id: "right", label: "Right axis" }]} onChange={(axis) => setF({ ...f, axis })} />
+            </div>
+          )}
+          {open === "derived" && (<>
+            {sel(sid, (v) => setF({ ...f, series: v }))}
+            <Seg size="xs" value={f.op} options={[{ id: "ratio", label: "÷ ratio" }, { id: "spread", label: "− spread" }]} onChange={(op) => setF({ ...f, op })} />
+            {sel(f.b || series[1]?.id || "", (v) => setF({ ...f, b: v }))}
+            <button className={btnPrimary} disabled={series.length < 2} onClick={() => { onAddDerived(f.op, sid, f.b || series.find((s) => s.id !== sid)?.id || ""); setOpen(null); }}>Add</button>
+          </>)}
+          {open === "hline" && (<>
+            <input className={`${field} w-24`} type="number" placeholder={String(lastVal)} value={f.y} onChange={(e) => setF({ ...f, y: e.target.value })} />
+            <input className={`${field} flex-1`} placeholder="Label, e.g. Fed target 2%" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
+            {series.some((s) => s.axis === "right") && <Seg size="xs" value={f.axis} options={[{ id: "left", label: "LHS" }, { id: "right", label: "RHS" }]} onChange={(axis) => setF({ ...f, axis })} />}
+            <button className={btnPrimary} onClick={() => add({ id: id(), kind: "hline", y: f.y === "" ? lastVal : +f.y, label: f.label, axis: f.axis })}>Add</button>
+          </>)}
+          {(open === "vline" || open === "callout") && (<>
+            <input className={field} type="date" min={firstDate} max={lastDate} value={f.date || lastDate} onChange={(e) => setF({ ...f, date: e.target.value })} />
+            <input className={`${field} flex-1`} placeholder={open === "vline" ? "Label, e.g. First Fed cut" : "Label, e.g. Trough"} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
+            <button className={btnPrimary} onClick={() => {
+              if (open === "vline") add({ id: id(), kind: "vline", date: f.date || lastDate, label: f.label });
+              else { onAddCallout(f.date || lastDate, f.label || "Note"); setOpen(null); }
+            }}>Add</button>
+          </>)}
+          {open === "shade" && (<>
+            <input className={field} type="date" min={firstDate} max={lastDate} value={f.from || firstDate} onChange={(e) => setF({ ...f, from: e.target.value })} />
+            <span className="text-[12px] text-[#6b7280]">to</span>
+            <input className={field} type="date" min={firstDate} max={lastDate} value={f.to || lastDate} onChange={(e) => setF({ ...f, to: e.target.value })} />
+            <input className={`${field} flex-1`} placeholder="Label, e.g. Estimates / QE2" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} />
+            <button className={btnPrimary} onClick={() => add({ id: id(), kind: "shade", from: f.from || firstDate, to: f.to || lastDate, label: f.label })}>Add</button>
+          </>)}
+          {(open === "ma" || open === "trend" || open === "avg") && (<>
+            {sel(sid, (v) => setF({ ...f, series: v }))}
+            {open === "ma" && <select className={field} value={f.months} onChange={(e) => setF({ ...f, months: +e.target.value })}>
+              {[3, 6, 12, 24, 36, 60, 120].map((m) => <option key={m} value={m}>{m >= 12 ? `${m / 12}-year` : `${m}-month`}</option>)}
+            </select>}
+            <button className={btnPrimary} onClick={() => add(open === "ma" ? { id: id(), kind: "ma", series: sid, months: f.months } : open === "trend" ? { id: id(), kind: "trend", series: sid } : { id: id(), kind: "avg", series: sid })}>Add</button>
+          </>)}
+          {open === "note" && (<>
+            <input className={`${field} flex-1`} placeholder="e.g. Spread has never been this wide outside a recession" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} />
+            <button className={btnPrimary} disabled={!f.text.trim()} onClick={() => add({ id: id(), kind: "note", text: f.text.trim(), x: 0.06, y: 0.06 })}>Add</button>
+          </>)}
+        </div>
+      )}
+      {(elements.length > 0 || built.config.annotations.length > 0) && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {elements.map((e) => (
+            <span key={e.id} className="inline-flex items-center gap-1.5 rounded-md bg-[#f3f4f6] px-2 py-0.5 text-[11.5px] text-[#374151]">
+              {describe(e)}<button onClick={() => setElements(elements.filter((x) => x.id !== e.id))} className="text-[#9ca3af] hover:text-[#b91c1c]">✕</button>
+            </span>
+          ))}
+          {elements.some((e) => e.kind === "note") && <span className="text-[11px] text-[#9ca3af]">Drag notes on the chart to place them.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── TAB 1: AI Chart Studio ───────────────────────────────────────────────────
 
 function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: {
@@ -240,11 +363,14 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   useEffect(() => { const el = chatEnd.current; if (el) el.scrollTop = el.scrollHeight; }, [chat, busy]);
   const [msg, setMsg] = useState("");
   const [withTakeaways, setWithTakeaways] = useState(false);
+  const [takeawaysSide, setTakeawaysSide] = useState(false);
+  const [endLabelMode, setEndLabelMode] = useState<"value" | "name">("value");
+  const [elements, setElements] = useState<ChartElement[]>([]);
   const exhibitRef = useRef<HTMLDivElement>(null);
 
   async function generate(text = idea) {
     if (!text.trim()) return;
-    setIdea(text); setErr(""); setStage("planning"); setBuilt(null); setCommentary(null); setChat([]); setUndoStack([]); setSuggest([]);
+    setIdea(text); setErr(""); setStage("planning"); setBuilt(null); setCommentary(null); setChat([]); setUndoStack([]); setSuggest([]); setElements([]);
     try {
       const r = await post<{ thesis: string; proposals: Proposal[]; usage: Usage[] }>("/api/graphs/plan", { idea: text, custom, customOnly });
       setThesis(r.thesis); setProposals(r.proposals); addUsage(r.usage); setStage("proposals");
@@ -437,6 +563,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
               <div className="flex flex-wrap items-center gap-3">
                 <Toggle on={cfg.options.recessions} onChange={(v) => rebuild({ options: { ...cfg.options, recessions: v } })}>Recessions</Toggle>
                 <Toggle on={cfg.options.endLabels} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, endLabels: v } } })}>End labels</Toggle>
+                {cfg.options.endLabels && <Seg size="xs" value={endLabelMode} options={[{ id: "value", label: "Value" }, { id: "name", label: "Name, value" }]} onChange={setEndLabelMode} />}
                 <Toggle on={cfg.options.logScale} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, logScale: v } } })}>Log</Toggle>
                 {(cfg.chartType === "line" || cfg.chartType === "area") && <Toggle on={!!cfg.options.bands} onChange={(v) => rebuild({ options: { ...cfg.options, bands: v } })}>±σ bands</Toggle>}
                 {undoStack.length > 0 && <button onClick={undo} disabled={!!busy} className="text-[12px] text-[#2f6fde] hover:underline disabled:opacity-40">↶ Undo</button>}
@@ -448,8 +575,27 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
               <div className="min-w-0 space-y-4">
                 <div className={`${card} overflow-hidden`}>
                   <InstitutionalChart ref={exhibitRef} built={built} headline={headline} styleId={styleId} exhibitNo={showNo ? exhibitNo : 0} branding={branding}
-                    takeaways={withTakeaways ? commentary?.bullets.map((b) => b.text) : undefined} />
+                    takeaways={withTakeaways ? commentary?.bullets.map((b) => b.text) : undefined} takeawaysSide={takeawaysSide}
+                    endLabelMode={endLabelMode} elements={elements}
+                    onMoveNote={(id, x, y) => setElements((els) => els.map((e) => (e.id === id && e.kind === "note" ? { ...e, x, y } : e)))} />
                 </div>
+
+                <AddToChart built={built} custom={custom} elements={elements} setElements={setElements} busy={!!busy}
+                  onAddSeries={(h, axis) => {
+                    if (cfg.series.some((s) => s.source === h.source && s.code === h.code)) return;
+                    const n = cfg.series.length + cfg.derived.length + 1;
+                    rebuild({ series: [...cfg.series, { id: `s${n}${Date.now().toString(36).slice(-3)}`, source: h.source, code: h.code, label: h.label.replace(/\s*\(.*?\)\s*$/, "").slice(0, 40), axis }] });
+                  }}
+                  onAddDerived={(op, a, b) => {
+                    const la = built.series.find((s) => s.id === a)?.label ?? a, lb = built.series.find((s) => s.id === b)?.label ?? b;
+                    rebuild({ derived: [...cfg.derived, { id: `d${Date.now().toString(36)}`, label: op === "ratio" ? `${la} / ${lb}` : `${la} − ${lb}`, op, a, b, axis: "right" }] });
+                  }}
+                  onAddCallout={(date, text) => {
+                    const ts = built.rows.map((r) => r.t as number); const t = Date.parse(`${date}T00:00:00Z`);
+                    const near = ts.reduce((best, x) => (Math.abs(x - t) < Math.abs(best - t) ? x : best), ts[0]);
+                    setUndoStack((u) => [...u.slice(-19), { built, commentary, headline }]);
+                    setBuilt({ ...built, config: { ...cfg, annotations: [...cfg.annotations, { date: new Date(near).toISOString().slice(0, 10), label: text.slice(0, 32) }] } });
+                  }} />
 
                 {/* Title + exhibit number controls */}
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -460,6 +606,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                   <Toggle on={showNo} onChange={setShowNo}>{st.label} number</Toggle>
                   {showNo && <input type="number" min={1} value={exhibitNo} onChange={(e) => setExhibitNo(Math.max(1, +e.target.value || 1))} className="h-8 w-14 rounded-lg border border-[#e5e7eb] px-2" />}
                   <Toggle on={withTakeaways} onChange={setWithTakeaways}>Takeaways in exhibit</Toggle>
+                  {withTakeaways && <Seg size="xs" value={takeawaysSide ? "side" : "below"} options={[{ id: "below", label: "Below" }, { id: "side", label: "Side panel" }]} onChange={(v) => setTakeawaysSide(v === "side")} />}
                 </div>
 
                 {/* Exports */}
@@ -590,16 +737,25 @@ function ExcelTab({ custom, setCustom }: { custom: CustomDataset[]; setCustom: (
   const [currency, setCurrency] = useState<"native" | "USD">("native");
   const [type, setType] = useState<ExcelType>("line");
   const [title, setTitle] = useState("Chart Title");
-  const [legend, setLegend] = useState<"bottom" | "right" | "none">("bottom");
+  const [legend, setLegend] = useState<"bottom" | "right" | "top" | "none">("bottom");
   const [dataLabels, setDataLabels] = useState(false);
   const [axisX, setAxisX] = useState(""); const [axisY, setAxisY] = useState("");
   const [built, setBuilt] = useState<BuiltChart | null>(null);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [themeId, setThemeId] = useLocal("gb.xl.theme", "office");
+  const [colorMode, setColorMode] = useLocal<ExcelColorMode>("gb.xl.colors", "colorful1");
+  const [lookId, setLookId] = useLocal("gb.xl.look", 1);
+  const [fontOverride, setFontOverride] = useLocal("gb.xl.font", "");
   const ref = useRef<HTMLDivElement>(null);
+  const theme = EXCEL_THEMES.find((t) => t.id === themeId) ?? EXCEL_THEMES[0];
+  const look = EXCEL_LOOKS.find((l) => l.id === lookId) ?? EXCEL_LOOKS[0];
+  const design: ExcelDesign = { palette: excelPalette(theme, colorMode), font: fontOverride || theme.font, look };
+  const xlLook = { bg: look.bg, text: look.text, gridColor: look.gridColor, grid: look.grid, lineW: look.lineW, markers: look.markers,
+    labels: (dataLabels && look.labels === "none" ? "last" : look.labels) === "all" && (built?.rows.length ?? 0) <= 40 ? "all" as const : "none" as const };
 
   useEffect(() => {
     if (!series.length) return;
-    const chartType: ChartType = type === "scatter" ? "scatter" : type === "column" || type === "stacked" ? "bar" : type === "area" ? "area" : type === "combo" ? "combo" : "line";
+    const chartType: ChartType = type === "scatter" ? "scatter" : ["column", "bar", "stacked", "stacked100"].includes(type) ? "bar" : type === "area" || type === "stacked_area" ? "area" : type === "combo" ? "combo" : "line";
     const config: ChartConfig = { title, chartType, series, derived: [], range, transform, currency,
       options: { recessions: false, endLabels: false, logScale: false, legend: "bottom", gridlines: true }, annotations: [] };
     let cancelled = false;
@@ -628,7 +784,7 @@ function ExcelTab({ custom, setCustom }: { custom: CustomDataset[]; setCustom: (
           {series.map((s, i) => (
             <div key={s.id} className="rounded-lg border border-[#e5e7eb] p-2">
               <div className="flex items-center gap-2">
-                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: ["#4472C4", "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47", "#264478", "#9E480E"][i % 8] }} />
+                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: design.palette[i % design.palette.length] }} />
                 <input value={s.label} onChange={(e) => setSeries(series.map((x) => x.id === s.id ? { ...x, label: e.target.value } : x))}
                   className="min-w-0 flex-1 rounded border border-transparent px-1 text-[12.5px] font-medium hover:border-[#e5e7eb] focus:border-[#2f6fde] outline-none" />
                 <button onClick={() => setSeries(series.filter((x) => x.id !== s.id))} className="text-[#9ca3af] hover:text-[#b91c1c]">✕</button>
@@ -655,11 +811,12 @@ function ExcelTab({ custom, setCustom }: { custom: CustomDataset[]; setCustom: (
         <div className={`${card} p-4 space-y-3`}>
           <div className={label}>Format</div>
           <div className="grid grid-cols-3 gap-1.5">
-            {([["line", "Line"], ["column", "Column"], ["stacked", "Stacked"], ["area", "Area"], ["combo", "Combo"], ["scatter", "Scatter"]] as [ExcelType, string][]).map(([id, l]) => (
-              <button key={id} onClick={() => setType(id)} className={`h-8 rounded-lg border text-[12px] ${type === id ? "border-[#4472C4] bg-[#eef3fc] text-[#173a7a]" : "border-[#e5e7eb] hover:bg-[#f9fafb]"}`}>{l}</button>
+            {([["line", "Line"], ["line_markers", "Line + markers"], ["column", "Column"], ["bar", "Bar"], ["stacked", "Stacked"], ["stacked100", "100% stacked"], ["area", "Area"], ["stacked_area", "Stacked area"], ["combo", "Combo"], ["scatter", "Scatter"], ["heatmap", "Returns heatmap"]] as [ExcelType, string][]).map(([id, l]) => (
+              <button key={id} onClick={() => setType(id)} className={`h-8 rounded-lg border text-[11.5px] ${type === id ? "border-[#4472C4] bg-[#eef3fc] text-[#173a7a]" : "border-[#e5e7eb] hover:bg-[#f9fafb]"}`}>{l}</button>
             ))}
           </div>
-          {type === "combo" && <div className="text-[11px] text-[#9ca3af]">Left-axis series → columns, right-axis series → lines.</div>}
+          {type === "combo" && <div className="text-[11px] text-[#9ca3af]">Left-axis series → columns, right-axis series → lines (the GS bars-LHS / line-RHS layout).</div>}
+          {type === "heatmap" && <div className="text-[11px] text-[#9ca3af]">Quarterly (≤5Y) or calendar-year % change per series, red→green — the table format desks use for FX and index returns. Use Level transform.</div>}
           {type === "scatter" && <div className="text-[11px] text-[#9ca3af]">First series = X, second = Y.</div>}
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chart title" className="h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]" />
           <div className="flex gap-2">
@@ -667,8 +824,65 @@ function ExcelTab({ custom, setCustom }: { custom: CustomDataset[]; setCustom: (
             <input value={axisY} onChange={(e) => setAxisY(e.target.value)} placeholder="Y axis title" className="h-8 min-w-0 flex-1 rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]" />
           </div>
           <div className="flex items-center justify-between">
-            <Seg size="xs" value={legend} options={[{ id: "bottom", label: "Legend ↓" }, { id: "right", label: "Legend →" }, { id: "none", label: "None" }]} onChange={setLegend} />
+            <Seg size="xs" value={legend} options={[{ id: "top", label: "↑" }, { id: "bottom", label: "Legend ↓" }, { id: "right", label: "→" }, { id: "none", label: "None" }]} onChange={setLegend} />
             <Toggle on={dataLabels} onChange={setDataLabels}>Labels</Toggle>
+          </div>
+        </div>
+        <div className={`${card} p-4 space-y-3`}>
+          <div className={label}>Design</div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-[#6b7280]">Theme colours (Page Layout → Colors)</div>
+            <select value={theme.id} onChange={(e) => setThemeId(e.target.value)} className="h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]">
+              {(["Office", "Bank house"] as const).map((g) => (
+                <optgroup key={g} label={g === "Office" ? "Office themes" : "Bank house palettes"}>
+                  {EXCEL_THEMES.filter((t) => t.group === g).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <div className="mt-1.5 flex h-3 overflow-hidden rounded">{design.palette.slice(0, 6).map((c, i) => <span key={i} className="flex-1" style={{ background: c }} />)}</div>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-[#6b7280]">Change colours</div>
+            <select value={colorMode} onChange={(e) => setColorMode(e.target.value as ExcelColorMode)} className="h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]">
+              {EXCEL_COLOR_MODES.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-[#6b7280]">Chart style</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {EXCEL_LOOKS.map((l) => (
+                <button key={l.id} title={l.name} onClick={() => setLookId(l.id)}
+                  className={`relative h-12 overflow-hidden rounded-md border ${lookId === l.id ? "border-[#4472C4] ring-2 ring-[#4472C4]/25" : "border-[#e5e7eb] hover:border-[#9ca3af]"}`}
+                  style={{ background: l.bg, borderRadius: Math.min(l.radius, 6) }}>
+                  <svg viewBox="0 0 60 40" className="absolute inset-0 h-full w-full">
+                    {l.plotBg !== "transparent" && <rect x="4" y="6" width="52" height="28" fill={l.plotBg} />}
+                    {l.grid !== "none" && [12, 20, 28].map((y) => <line key={y} x1="4" x2="56" y1={y} y2={y} stroke={l.gridColor} strokeWidth="0.8" strokeDasharray={l.grid === "dashed" ? "2 1.5" : undefined} />)}
+                    {l.grid === "majorMinor" && [17, 30, 43].map((x) => <line key={x} y1="6" y2="34" x1={x} x2={x} stroke={l.gridColor} strokeWidth="0.6" />)}
+                    {[[design.palette[0], "6,28 18,20 30,24 42,12 54,15"], [design.palette[1], "6,32 18,27 30,29 42,22 54,24"]].map(([c, pts]) => (
+                      <polyline key={c} points={pts} fill="none" stroke={c} strokeWidth={l.lineW * 0.55} strokeLinejoin="round" />
+                    ))}
+                    {l.markers !== "none" && "6,28 18,20 30,24 42,12 54,15".split(" ").map((pt) => { const [x, y] = pt.split(",").map(Number); return <circle key={pt} cx={x} cy={y} r="1.8" fill={l.markers === "hollow" ? l.bg : design.palette[0]} stroke={design.palette[0]} strokeWidth="0.8" />; })}
+                    {l.labels !== "none" && <text x="54" y="10" fontSize="5" textAnchor="end" fill={l.text}>12.4</text>}
+                  </svg>
+                  <span className="absolute bottom-0.5 left-1 text-[8.5px] font-semibold" style={{ color: l.text }}>{l.id}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-1 text-[11px] text-[#9ca3af]">{look.name}</div>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-[#6b7280]">Font</div>
+            <select value={fontOverride} onChange={(e) => setFontOverride(e.target.value)} className="h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px]">
+              <option value="">Theme font</option>
+              <option value="Calibri, Carlito, 'Segoe UI', Arial, sans-serif">Calibri</option>
+              <option value="Aptos, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">Aptos</option>
+              <option value="Arial, 'Helvetica Neue', sans-serif">Arial</option>
+              <option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica Neue</option>
+              <option value="Georgia, 'Times New Roman', serif">Georgia</option>
+              <option value="'Times New Roman', Times, serif">Times New Roman</option>
+              <option value="Cambria, Georgia, serif">Cambria</option>
+              <option value="Verdana, Arial, sans-serif">Verdana</option>
+            </select>
           </div>
         </div>
       </aside>
@@ -684,12 +898,12 @@ function ExcelTab({ custom, setCustom }: { custom: CustomDataset[]; setCustom: (
           <>
             <div className="relative">
               {busy && <div className="absolute right-4 top-4 z-10"><Spinner text="Loading" /></div>}
-              {built && <ExcelChart ref={ref} built={built} title={title} type={type} legend={legend} dataLabels={dataLabels} axisTitles={{ x: axisX, y: axisY }} />}
+              {built && <ExcelChart ref={ref} built={built} title={title} type={type} legend={legend} dataLabels={dataLabels} axisTitles={{ x: axisX, y: axisY }} design={design} />}
             </div>
             {built && (
               <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
                 <span className={`${label} mr-1`}>Export</span>
-                <button className={btnPrimary} onClick={() => exportXLSX(built, { title, type, nativeChart: true })}>Excel workbook (native chart)</button>
+                <button className={btnPrimary} onClick={() => exportXLSX(built, { title, type, nativeChart: type !== "heatmap", colors: design.palette, look: xlLook })}>{type === "heatmap" ? "Excel workbook (data)" : "Excel workbook (native chart)"}</button>
                 <button className={btnGhost} onClick={() => ref.current && exportPNG(ref.current, title)}>PNG</button>
                 <button className={btnGhost} onClick={() => ref.current && copyPNG(ref.current)}>Copy image</button>
                 <button className={btnGhost} onClick={() => exportCSV(built, title)}>CSV</button>
@@ -733,19 +947,52 @@ const FLOW_KINDS: { id: FlowKind; label: string; hint: string; example: string }
   { id: "bridge", label: "Bridge / waterfall", hint: "Start → signed drivers → end (P&L, valuation, EPS)", example: "S&P 500 EPS bridge 2025 to 2026: revenue growth +$18, margin expansion +$6, buybacks +$3, tax -$2, FX -$1" },
 ];
 
-function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Usage[]) => void }) {
+type FlowLayoutState = { positions: Positions; laneOff: Positions; labelOff: Record<number, { x: number; y: number }> };
+const EMPTY_LAYOUT: FlowLayoutState = { positions: {}, laneOff: {}, labelOff: {} };
+const NODE_KINDS: { id: FlowNode["kind"]; label: string }[] = [
+  { id: "core", label: "Core (company)" }, { id: "actor", label: "Actor" }, { id: "asset", label: "Asset / product" },
+  { id: "metric", label: "Metric" }, { id: "risk", label: "Risk" }, { id: "decision", label: "Decision" },
+];
+const EDGE_KINDS: { id: FlowEdge["kind"]; label: string }[] = [
+  { id: "money", label: "Cash flow" }, { id: "flow", label: "Product / service" }, { id: "risk", label: "Risk" }, { id: "control", label: "Control / ownership" },
+];
+const inp = "h-8 w-full rounded-lg border border-[#e5e7eb] px-2 text-[12.5px] outline-none focus:border-[#2f6fde]";
+const small = "text-[11px] font-medium text-[#6b7280]";
+
+function FlowsTab({ branding, addUsage, active }: { branding: Branding; addUsage: (u: Usage[]) => void; active: boolean }) {
   const [kind, setKind] = useState<FlowKind>("business_model");
   const [desc, setDesc] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [spec, setSpec] = useState<FlowSpec | null>(null);
+  const [spec, setSpecRaw] = useState<FlowSpec | null>(null);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [docInfo, setDocInfo] = useState<{ chars: number; pages: number } | null>(null);
   const [flowStyle, setFlowStyle] = useState<HouseStyle>("crossasset");
   const [labelMode, setLabelMode] = useState<FlowLabelMode>("numbered");
   const [flowNo, setFlowNo] = useState(1);
   const [flowShowNo, setFlowShowNo] = useState(true);
+  const [lay, setLay] = useState<FlowLayoutState>(EMPTY_LAYOUT);
+  const [sel, setSel] = useState<FlowSel>(null);
+  const [showLanes, setShowLanes] = useState(true);
+  const [hist, setHist] = useState<{ spec: FlowSpec; lay: FlowLayoutState }[]>([]);
+  const [connect, setConnect] = useState<{ to: string; kind: FlowEdge["kind"]; label: string }>({ to: "", kind: "money", label: "" });
+  const dragging = useRef(false);
   const ref = useRef<HTMLDivElement>(null);
   const k = FLOW_KINDS.find((x) => x.id === kind)!;
+
+  const snapshot = useCallback(() => { if (spec) setHist((h) => [...h.slice(-29), { spec, lay }]); }, [spec, lay]);
+  // Freeze every box where it currently sits so structural edits don't reshuffle a hand-arranged map.
+  const frozen = useCallback((): Positions => {
+    if (!spec) return {};
+    const a = arrange(layoutFlow(spec), lay.positions, lay.laneOff);
+    return Object.fromEntries(a.nodes.map((n) => [n.id, { x: n.x - a.shift.x, y: n.y - a.shift.y }]));
+  }, [spec, lay]);
+  const lastEdit = useRef(0);
+  const edit = useCallback((next: FlowSpec, positions?: Positions) => {
+    if (Date.now() - lastEdit.current > 800) snapshot(); // typing in a field = one undo step
+    lastEdit.current = Date.now();
+    setLay((l) => ({ ...l, positions: positions ?? frozen() }));
+    setSpecRaw(next);
+  }, [snapshot, frozen]);
 
   async function run() {
     setBusy(true); setErr("");
@@ -756,10 +1003,76 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
       const r = await fetch("/api/graphs/flow", { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
-      setSpec(j.spec); setDocInfo(j.document); addUsage(j.usage);
+      setSpecRaw(j.spec); setLay(EMPTY_LAYOUT); setHist([]); setSel(null); setDocInfo(j.document); addUsage(j.usage);
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
+
+  const undo = useCallback(() => {
+    const last = hist.at(-1); if (!last) return;
+    setSpecRaw(last.spec); setLay(last.lay); setHist((h) => h.slice(0, -1)); setSel(null);
+  }, [hist]);
+
+  const removeSel = useCallback(() => {
+    if (!spec || !sel) return;
+    if (sel.type === "node") edit({ ...spec, nodes: spec.nodes.filter((n) => n.id !== sel.id), edges: spec.edges.filter((e) => e.from !== sel.id && e.to !== sel.id) });
+    else if (sel.type === "edge") { edit({ ...spec, edges: spec.edges.filter((_, i) => i !== sel.i) }); setLay((l) => ({ ...l, labelOff: {} })); }
+    setSel(null);
+  }, [spec, sel, edit]);
+
+  // Keyboard: arrows nudge, Delete removes, ⌘Z undoes — only while this tab is open and focus isn't in a field.
+  useEffect(() => {
+    if (!active || !spec) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && sel && sel.type !== "lane") { e.preventDefault(); removeSel(); return; }
+      if (sel?.type === "node" && e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        const step = e.shiftKey ? 16 : 4;
+        const pos = frozen(); const p = pos[sel.id]; if (!p) return;
+        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] ?? [0, 0];
+        snapshot();
+        setLay((l) => ({ ...l, positions: { ...pos, [sel.id]: { x: p.x + d[0], y: p.y + d[1] } } }));
+      }
+      if (e.key === "Escape") setSel(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, spec, sel, undo, removeSel, frozen, snapshot]);
+
+  const editor: FlowEditor = {
+    ...lay, selected: sel, onSelect: setSel, showLanes,
+    onDrag: (patch, done) => {
+      if (!dragging.current) { snapshot(); dragging.current = true; }
+      setLay((l) => ({ ...l, ...patch }));
+      if (done) dragging.current = false;
+    },
+  };
+
+  async function clean(fn: () => unknown) {
+    setSel(null);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await fn();
+  }
+
+  function addNode() {
+    if (!spec) return;
+    const pos = frozen();
+    const id = `n${Date.now().toString(36)}`;
+    const vals = Object.values(pos);
+    const y = vals.length ? Math.max(...vals.map((p) => p.y)) + 110 : 0;
+    const x = vals.length ? Math.min(...vals.map((p) => p.x)) : 0;
+    edit({ ...spec, nodes: [...spec.nodes, { id, label: "New box", kind: "actor" }] }, { ...pos, [id]: { x, y } });
+    setSel({ type: "node", id });
+  }
+
+  const selNode = sel?.type === "node" ? spec?.nodes.find((n) => n.id === sel.id) : undefined;
+  const selEdge = sel?.type === "edge" ? spec?.edges[sel.i] : undefined;
+  const isGraph = spec && spec.kind !== "market_map" && spec.kind !== "bridge";
+  const setNode = (patch: Partial<FlowNode>) => spec && selNode && edit({ ...spec, nodes: spec.nodes.map((n) => (n.id === selNode.id ? { ...n, ...patch } : n)) });
+  const setEdge = (patch: Partial<FlowEdge>) => spec && sel?.type === "edge" && edit({ ...spec, edges: spec.edges.map((e, i) => (i === sel.i ? { ...e, ...patch } : e)) });
 
   return (
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
@@ -784,6 +1097,20 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
           </label>
           {file && <button onClick={() => setFile(null)} className="text-[11.5px] text-[#9ca3af] hover:text-[#b91c1c]">Remove document</button>}
           <button onClick={run} disabled={busy || (!desc.trim() && !file)} className={`${btnPrimary} h-9 w-full`}>{busy ? "Mapping…" : "Build diagram"}</button>
+          <label className={`${btnGhost} w-full cursor-pointer`}>
+            <input type="file" accept=".json" className="hidden" onChange={async (e) => {
+              const f = e.target.files?.[0]; if (!f) return;
+              try {
+                const j = JSON.parse(await f.text()) as FlowSpec & { layout?: FlowLayoutState };
+                if (!j.kind || !Array.isArray(j.nodes)) throw new Error("Not a CrossAsset logic-map file.");
+                const { layout, ...rest } = j;
+                setSpecRaw({ ...({ groups: [], bridge: [], edges: [], unit: "", takeaway: "", source: "", subtitle: "", orientation: "LR" } as Partial<FlowSpec>), ...rest } as FlowSpec);
+                setLay(layout ?? EMPTY_LAYOUT); setHist([]); setSel(null); setErr("");
+              } catch (x) { setErr(x instanceof Error ? x.message : String(x)); }
+              e.target.value = "";
+            }} />
+            Open saved map (.json)
+          </label>
           <div className="text-[11px] text-[#9ca3af]">The whole document is read — nothing truncated. Boxes use names and numbers from your text; missing figures are left blank rather than guessed.</div>
         </div>
       </aside>
@@ -793,7 +1120,7 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
         {!spec && !busy && (
           <div className={`${card} flex min-h-[420px] flex-col items-center justify-center p-10 text-center`}>
             <div className="text-[20px] font-semibold text-[#0c1b38]">Logic maps like a sell-side primer</div>
-            <p className="mt-2 max-w-md text-[13.5px] text-[#6b7280]">Business models, supply chains, scenario trees, market maps, transmission mechanisms and bridges. Laid out automatically in swimlanes with cash, risk and control flows distinguished.</p>
+            <p className="mt-2 max-w-md text-[13.5px] text-[#6b7280]">Business models, supply chains, scenario trees, market maps, transmission mechanisms and bridges. Auto-laid out, then fully editable: drag boxes, lanes and flow numbers, rewrite any text, add or remove boxes and connections.</p>
           </div>
         )}
         {spec && !busy && (
@@ -802,17 +1129,127 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
               <select value={flowStyle} onChange={(e) => setFlowStyle(e.target.value as HouseStyle)} className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
                 {(Object.keys(STYLES) as HouseStyle[]).map((id) => <option key={id} value={id}>{STYLES[id].name}</option>)}
               </select>
-              <Seg size="xs" value={labelMode} options={[{ id: "numbered", label: "Numbered key" }, { id: "inline", label: "Inline labels" }]} onChange={setLabelMode} />
+              {isGraph && <Seg size="xs" value={labelMode} options={[{ id: "numbered", label: "Numbered key" }, { id: "inline", label: "Inline labels" }]} onChange={setLabelMode} />}
               <Toggle on={flowShowNo} onChange={setFlowShowNo}>{STYLES[flowStyle].label} number</Toggle>
               {flowShowNo && <input type="number" min={1} value={flowNo} onChange={(e) => setFlowNo(Math.max(1, +e.target.value || 1))} className="h-7 w-14 rounded-md border border-[#e5e7eb] px-2 text-[12.5px]" />}
+              {isGraph && <Toggle on={showLanes} onChange={setShowLanes}>Group outlines</Toggle>}
+              <div className="ml-auto flex items-center gap-2">
+                {isGraph && <button className={btnGhost} onClick={addNode}>＋ Box</button>}
+                {isGraph && <button className={btnGhost} onClick={() => { snapshot(); setLay(EMPTY_LAYOUT); }}>Auto-arrange</button>}
+                <button className={btnGhost} onClick={undo} disabled={!hist.length}>↶ Undo</button>
+              </div>
             </div>
-            <div className={`${card} overflow-hidden`}><FlowDiagram ref={ref} spec={spec} branding={branding} styleId={flowStyle} labels={labelMode} exhibitNo={flowShowNo ? flowNo : 0} /></div>
+            {isGraph && <div className="-mt-2 text-[11.5px] text-[#9ca3af]">Drag boxes, group titles and flow numbers · click a box or arrow to edit it · arrows nudge (⇧ = 16px) · Delete removes · ⌘Z undoes. Connectors re-route as you move.</div>}
+
+            <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
+              <div className={`${card} overflow-hidden`}>
+                <FlowDiagram ref={ref} spec={spec} branding={branding} styleId={flowStyle} labels={labelMode} exhibitNo={flowShowNo ? flowNo : 0} editor={isGraph ? editor : undefined} />
+              </div>
+
+              <div className={`${card} space-y-3 p-4 self-start`}>
+                {selNode ? (
+                  <>
+                    <div className={label}>Box</div>
+                    <div><div className={small}>Label</div><input className={inp} value={selNode.label} onChange={(e) => setNode({ label: e.target.value })} /></div>
+                    <div><div className={small}>Detail (hard fact)</div><input className={inp} value={selNode.sub ?? ""} onChange={(e) => setNode({ sub: e.target.value || undefined })} placeholder="e.g. 62% of revenue" /></div>
+                    <div><div className={small}>Group / lane</div>
+                      <input className={inp} list="flow-lanes" value={selNode.lane ?? ""} placeholder="e.g. Customers" onChange={(e) => setNode({ lane: e.target.value || undefined })} />
+                      <datalist id="flow-lanes">{[...new Set(spec.nodes.map((n) => n.lane).filter(Boolean))].map((l) => <option key={l} value={l} />)}</datalist></div>
+                    <div><div className={small}>Type</div>
+                      <select className={inp} value={selNode.kind} onChange={(e) => setNode({ kind: e.target.value as FlowNode["kind"] })}>
+                        {NODE_KINDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                      </select></div>
+                    <div className="rounded-lg bg-[#f6f8fb] p-2.5 space-y-2">
+                      <div className={small}>Connect to</div>
+                      <select className={inp} value={connect.to} onChange={(e) => setConnect({ ...connect, to: e.target.value })}>
+                        <option value="">Choose a box…</option>
+                        {spec.nodes.filter((n) => n.id !== selNode.id).map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                      </select>
+                      <div className="flex gap-2">
+                        <select className={inp} value={connect.kind} onChange={(e) => setConnect({ ...connect, kind: e.target.value as FlowEdge["kind"] })}>
+                          {EDGE_KINDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                        </select>
+                      </div>
+                      <input className={inp} value={connect.label} onChange={(e) => setConnect({ ...connect, label: e.target.value })} placeholder="Flow label (optional)" />
+                      <button className={`${btnPrimary} w-full`} disabled={!connect.to} onClick={() => {
+                        edit({ ...spec, edges: [...spec.edges, { from: selNode.id, to: connect.to, kind: connect.kind, label: connect.label || undefined }] });
+                        setConnect({ ...connect, to: "", label: "" });
+                      }}>Add connection</button>
+                    </div>
+                    <button className="text-[12px] text-[#b91c1c] hover:underline" onClick={removeSel}>Delete box</button>
+                  </>
+                ) : selEdge ? (
+                  <>
+                    <div className={label}>Connection</div>
+                    <div><div className={small}>Label</div><input className={inp} value={selEdge.label ?? ""} onChange={(e) => setEdge({ label: e.target.value || undefined })} /></div>
+                    <div><div className={small}>Type</div>
+                      <select className={inp} value={selEdge.kind} onChange={(e) => setEdge({ kind: e.target.value as FlowEdge["kind"] })}>
+                        {EDGE_KINDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                      </select></div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><div className={small}>From</div><select className={inp} value={selEdge.from} onChange={(e) => setEdge({ from: e.target.value })}>{spec.nodes.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></div>
+                      <div><div className={small}>To</div><select className={inp} value={selEdge.to} onChange={(e) => setEdge({ to: e.target.value })}>{spec.nodes.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button className={btnGhost} onClick={() => setEdge({ from: selEdge.to, to: selEdge.from })}>⇄ Reverse</button>
+                      <button className={btnGhost} onClick={() => { if (sel?.type === "edge") setLay((l) => { const o = { ...l.labelOff }; delete o[sel.i]; return { ...l, labelOff: o }; }); }}>Reset label spot</button>
+                    </div>
+                    <button className="text-[12px] text-[#b91c1c] hover:underline" onClick={removeSel}>Delete connection</button>
+                  </>
+                ) : (
+                  <>
+                    <div className={label}>Exhibit text</div>
+                    <div><div className={small}>Title</div><input className={inp} value={spec.title} onChange={(e) => setSpecRaw({ ...spec, title: e.target.value })} /></div>
+                    <div><div className={small}>Subtitle</div><input className={inp} value={spec.subtitle} onChange={(e) => setSpecRaw({ ...spec, subtitle: e.target.value })} /></div>
+                    <div><div className={small}>Takeaway</div><textarea rows={3} className={`${inp} h-auto py-1.5`} value={spec.takeaway} onChange={(e) => setSpecRaw({ ...spec, takeaway: e.target.value })} /></div>
+                    <div><div className={small}>Source</div><input className={inp} value={spec.source} onChange={(e) => setSpecRaw({ ...spec, source: e.target.value })} /></div>
+                    {spec.kind === "bridge" && (
+                      <div className="space-y-1.5">
+                        <div className={small}>Bridge steps</div>
+                        {spec.bridge.map((b, i) => (
+                          <div key={i} className="flex gap-1.5">
+                            <input className={`${inp} flex-1`} value={b.label} onChange={(e) => setSpecRaw({ ...spec, bridge: spec.bridge.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
+                            <input className={`${inp} w-20`} type="number" value={b.value} disabled={b.kind === "subtotal" || b.kind === "end"}
+                              onChange={(e) => setSpecRaw({ ...spec, bridge: spec.bridge.map((x, j) => (j === i ? { ...x, value: +e.target.value } : x)) })} />
+                            <button className="text-[#9ca3af] hover:text-[#b91c1c]" onClick={() => setSpecRaw({ ...spec, bridge: spec.bridge.filter((_, j) => j !== i) })}>✕</button>
+                          </div>
+                        ))}
+                        <button className="text-[12px] text-[#2f6fde]" onClick={() => {
+                          const endAt = spec.bridge.findIndex((b) => b.kind === "end");
+                          const nb = [...spec.bridge]; nb.splice(endAt < 0 ? nb.length : endAt, 0, { label: "New driver", value: 0, kind: "delta" });
+                          setSpecRaw({ ...spec, bridge: nb });
+                        }}>＋ Add driver</button>
+                      </div>
+                    )}
+                    {spec.kind === "market_map" && (
+                      <div className="space-y-2">
+                        <div className={small}>Segments — one player per line, “Name — detail”</div>
+                        {spec.groups.map((g, i) => (
+                          <div key={i} className="space-y-1">
+                            <div className="flex gap-1.5">
+                              <input className={`${inp} flex-1 font-semibold`} value={g.name} onChange={(e) => setSpecRaw({ ...spec, groups: spec.groups.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+                              <button className="text-[#9ca3af] hover:text-[#b91c1c]" onClick={() => setSpecRaw({ ...spec, groups: spec.groups.filter((_, j) => j !== i) })}>✕</button>
+                            </div>
+                            <textarea rows={Math.min(8, g.items.length + 1)} className={`${inp} h-auto py-1.5 font-mono text-[11.5px]`}
+                              defaultValue={g.items.map((it) => (it.sub ? `${it.label} — ${it.sub}` : it.label)).join("\n")}
+                              onBlur={(e) => setSpecRaw({ ...spec, groups: spec.groups.map((x, j) => (j === i ? { ...x, items: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [a, ...b] = l.split(/\s+[—–-]\s+/); return { label: a, sub: b.join(" — ") || undefined }; }) } : x)) })} />
+                          </div>
+                        ))}
+                        <button className="text-[12px] text-[#2f6fde]" onClick={() => setSpecRaw({ ...spec, groups: [...spec.groups, { name: "New segment", items: [] }] })}>＋ Add segment</button>
+                      </div>
+                    )}
+                    {isGraph && <div className="text-[11.5px] leading-snug text-[#9ca3af]">Click a box or an arrow in the diagram to edit it.</div>}
+                  </>
+                )}
+              </div>
+            </div>
+
             <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
               <span className={`${label} mr-1`}>Export</span>
-              <button className={btnGhost} onClick={() => ref.current && exportPNG(ref.current, spec.title)}>PNG (3×)</button>
-              <button className={btnGhost} onClick={() => ref.current && copyPNG(ref.current)}>Copy image</button>
-              <button className={btnGhost} onClick={() => ref.current && exportSVG(ref.current, spec.title)}>SVG</button>
-              <button className={btnGhost} onClick={() => exportFlowJSON(spec)}>JSON</button>
+              <button className={btnGhost} onClick={() => clean(() => ref.current && exportPNG(ref.current, spec.title))}>PNG (3×)</button>
+              <button className={btnGhost} onClick={() => clean(() => ref.current && copyPNG(ref.current))}>Copy image</button>
+              <button className={btnGhost} onClick={() => clean(() => ref.current && exportSVG(ref.current, spec.title))}>SVG</button>
+              <button className={btnGhost} onClick={() => exportFlowJSON({ ...spec, layout: lay } as FlowSpec)}>Save editable (.json)</button>
               {docInfo && <span className="ml-auto text-[11px] text-[#9ca3af]">Read {docInfo.pages ? `${docInfo.pages} pages, ` : ""}{Math.round(docInfo.chars / 1000)}k characters</span>}
             </div>
           </>
@@ -858,7 +1295,7 @@ export default function GraphBuilderPage() {
       </header>
       <div className={tab === "studio" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} /></div>
       <div className={tab === "excel" ? "" : "hidden"}><ExcelTab custom={custom} setCustom={setCustom} /></div>
-      <div className={tab === "flows" ? "" : "hidden"}><FlowsTab branding={branding} addUsage={addUsage} /></div>
+      <div className={tab === "flows" ? "" : "hidden"}><FlowsTab branding={branding} addUsage={addUsage} active={tab === "flows"} /></div>
     </div>
   );
 }

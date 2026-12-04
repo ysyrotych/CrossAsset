@@ -52,19 +52,27 @@ export function exportCSV(built: BuiltChart, name: string) {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const colL = (i: number) => { let s = ""; i += 1; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 
-function chartXml(title: string, type: ExcelType, cols: { name: string; col: string; axis: "left" | "right" }[], n: number, colors: string[], timeAxis = true) {
+export interface XlLook { bg: string; text: string; gridColor: string; grid: "none" | "major" | "majorMinor" | "dashed"; lineW: number; markers: "none" | "solid" | "hollow"; labels: "none" | "last" | "all" }
+const H = (c: string) => c.replace("#", "").toUpperCase();
+
+function chartXml(title: string, type: ExcelType, cols: { name: string; col: string; axis: "left" | "right" }[], n: number, colors: string[], timeAxis = true, look?: XlLook) {
   const last = n + 1;
+  const LK: XlLook = look ?? { bg: "#FFFFFF", text: "#595959", gridColor: "#D9D9D9", grid: "major", lineW: 3, markers: "none", labels: "none" };
+  const TXT = H(LK.text), BG = H(LK.bg), GRID = H(LK.gridColor);
+  const markersOn = type === "line_markers" || LK.markers !== "none";
   const cat = `<c:cat><c:numRef><c:f>Data!$A$2:$A$${last}</c:f></c:numRef></c:cat>`;
   const val = (c: string) => `<c:val><c:numRef><c:f>Data!$${c}$2:$${c}$${last}</c:f></c:numRef></c:val>`;
   const tx = (c: string) => `<c:tx><c:strRef><c:f>Data!$${c}$1</c:f></c:strRef></c:tx>`;
-  const ln = (hex: string) => `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill><a:round/></a:ln></c:spPr>`;
+  const ln = (hex: string) => `<c:spPr><a:ln w="${Math.round(LK.lineW * 9525)}" cap="rnd"><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill><a:round/></a:ln></c:spPr>`;
   const fill = (hex: string) => `<c:spPr><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill></c:spPr>`;
   const hexOf = (i: number) => colors[i % colors.length].replace("#", "");
-  const lineSer = (c: { col: string }, i: number) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx(c.col)}${ln(hexOf(i))}<c:marker><c:symbol val="none"/></c:marker>${cat}${val(c.col)}<c:smooth val="0"/></c:ser>`;
-  const barSer = (c: { col: string }, i: number) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx(c.col)}${fill(hexOf(i))}<c:invertIfNegative val="0"/>${cat}${val(c.col)}</c:ser>`;
+  const lineSer = (c: { col: string }, i: number) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx(c.col)}${ln(hexOf(i))}${markersOn ? `<c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr><a:solidFill><a:srgbClr val="${LK.markers === "hollow" ? BG : hexOf(i)}"/></a:solidFill><a:ln w="15875"><a:solidFill><a:srgbClr val="${hexOf(i)}"/></a:solidFill></a:ln></c:spPr></c:marker>` : `<c:marker><c:symbol val="none"/></c:marker>`}${dLbls}${cat}${val(c.col)}<c:smooth val="0"/></c:ser>`;
+  const barSer = (c: { col: string }, i: number) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx(c.col)}${fill(hexOf(i))}<c:invertIfNegative val="0"/>${dLbls}${cat}${val(c.col)}</c:ser>`;
   const areaSer = (c: { col: string }, i: number) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx(c.col)}${fill(hexOf(i))}${cat}${val(c.col)}</c:ser>`;
-  const grid = `<c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="D9D9D9"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>`;
-  const txPr = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  const gl = (tag: string, w: number) => `<c:${tag}><c:spPr><a:ln w="${w}"><a:solidFill><a:srgbClr val="${GRID}"/></a:solidFill>${LK.grid === "dashed" ? `<a:prstDash val="dash"/>` : ""}</a:ln></c:spPr></c:${tag}>`;
+  const grid = LK.grid === "none" ? "" : gl("majorGridlines", 9525) + (LK.grid === "majorMinor" ? gl("minorGridlines", 6350) : "");
+  const txPr = `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="${TXT}"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  const dLbls = LK.labels === "all" ? `<c:dLbls>${txPr}<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>` : "";
   const dateAx = (id: number, cross: number, del = 0) => !timeAxis
     ? `<c:catAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="${Math.max(1, Math.round(n / 8))}"/><c:noMultiLvlLbl val="0"/></c:catAx>`
     : `<c:dateAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="mmm-yy" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblOffset val="100"/><c:baseTimeUnit val="days"/></c:dateAx>`;
@@ -79,10 +87,12 @@ function chartXml(title: string, type: ExcelType, cols: { name: string; col: str
     const bars = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>${left.map((c, i) => barSer(c, i)).join("")}<c:gapWidth val="219"/><c:overlap val="-27"/><c:axId val="111"/><c:axId val="222"/></c:barChart>`;
     const lines = right.length ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${right.map((c, i) => lineSer(c, i + left.length)).join("")}<c:marker val="1"/><c:axId val="333"/><c:axId val="444"/></c:lineChart>` : "";
     plot = bars + lines + dateAx(111, 222) + valAx(222, 111, "l", true) + (right.length ? dateAx(333, 444, 1) + valAx(444, 333, "r", false, "max") : "");
-  } else if (type === "column" || type === "stacked") {
-    plot = `<c:barChart><c:barDir val="col"/><c:grouping val="${type === "stacked" ? "stacked" : "clustered"}"/><c:varyColors val="0"/>${cols.map((c, i) => barSer(c, i)).join("")}<c:gapWidth val="${type === "stacked" ? 150 : 219}"/><c:overlap val="${type === "stacked" ? 100 : -27}"/><c:axId val="111"/><c:axId val="222"/></c:barChart>${dateAx(111, 222)}${valAx(222, 111, "l", true)}`;
-  } else if (type === "area") {
-    plot = `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${cols.map((c, i) => areaSer(c, i)).join("")}<c:axId val="111"/><c:axId val="222"/></c:areaChart>${dateAx(111, 222)}${valAx(222, 111, "l", true)}`;
+  } else if (type === "column" || type === "stacked" || type === "stacked100" || type === "bar") {
+    const grouping = type === "stacked" ? "stacked" : type === "stacked100" ? "percentStacked" : "clustered";
+    const stk = type === "stacked" || type === "stacked100";
+    plot = `<c:barChart><c:barDir val="${type === "bar" ? "bar" : "col"}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>${cols.map((c, i) => barSer(c, i)).join("")}<c:gapWidth val="${stk ? 150 : 219}"/><c:overlap val="${stk ? 100 : -27}"/><c:axId val="111"/><c:axId val="222"/></c:barChart>${type === "bar" ? dateAx(111, 222).replace('<c:axPos val="b"/>', '<c:axPos val="l"/>') + valAx(222, 111, "b", true) : dateAx(111, 222) + valAx(222, 111, "l", true)}`;
+  } else if (type === "area" || type === "stacked_area") {
+    plot = `<c:areaChart><c:grouping val="${type === "stacked_area" ? "stacked" : "standard"}"/><c:varyColors val="0"/>${cols.map((c, i) => areaSer(c, i)).join("")}<c:axId val="111"/><c:axId val="222"/></c:areaChart>${dateAx(111, 222)}${valAx(222, 111, "l", true)}`;
   } else {
     const left = cols.filter((c) => c.axis === "left"), right = cols.filter((c) => c.axis === "right");
     const main = left.length ? left : cols;
@@ -91,9 +101,9 @@ function chartXml(title: string, type: ExcelType, cols: { name: string; col: str
     plot += dateAx(111, 222) + valAx(222, 111, "l", true);
     if (left.length && right.length) plot += dateAx(333, 444, 1) + valAx(444, 333, "r", false, "max");
   }
-  const titleXml = title ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="0"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:defRPr></a:pPr><a:r><a:rPr lang="en-US" sz="1400" b="0"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:rPr><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : `<c:autoTitleDeleted val="1"/>`;
+  const titleXml = title ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="0"><a:solidFill><a:srgbClr val="${TXT}"/></a:solidFill></a:defRPr></a:pPr><a:r><a:rPr lang="en-US" sz="1400" b="0"><a:solidFill><a:srgbClr val="${TXT}"/></a:solidFill></a:rPr><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>` : `<c:autoTitleDeleted val="1"/>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>${titleXml}<c:plotArea><c:layout/>${plot}</c:plotArea>${type === "scatter" ? "" : `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${txPr}</c:legend>`}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="D9D9D9"/></a:solidFill></a:ln></c:spPr></c:chartSpace>`;
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>${titleXml}<c:plotArea><c:layout/>${plot}</c:plotArea>${type === "scatter" ? "" : `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${txPr}</c:legend>`}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="${BG}"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="D9D9D9"/></a:solidFill></a:ln></c:spPr></c:chartSpace>`;
 }
 
 const DRAWING = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -101,7 +111,7 @@ const DRAWING = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 const REL = (target: string, type: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/></Relationships>`;
 
-export function buildWorkbook(built: BuiltChart, opts: { title: string; type: ExcelType; commentary?: Commentary | null; nativeChart: boolean; colors?: string[] }): Uint8Array {
+export function buildWorkbook(built: BuiltChart, opts: { title: string; type: ExcelType; commentary?: Commentary | null; nativeChart: boolean; colors?: string[]; look?: XlLook }): Uint8Array {
   const vs = visible(built);
   const wb = XLSX.utils.book_new();
   const timeX = !built.xKind || built.xKind === "time";
@@ -129,7 +139,7 @@ export function buildWorkbook(built: BuiltChart, opts: { title: string; type: Ex
   XLSX.utils.book_append_sheet(wb, data, "Data");
   XLSX.utils.book_append_sheet(wb, notesWs, "Notes");
   const out = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
-  if (!opts.nativeChart || !vs.length) return out;
+  if (!opts.nativeChart || !vs.length || opts.type === "heatmap") return out;
 
   // Inject a native chart into the "Chart" sheet (SheetJS community edition cannot write charts itself).
   const files = unzipSync(out);
@@ -142,7 +152,7 @@ export function buildWorkbook(built: BuiltChart, opts: { title: string; type: Ex
   files["xl/drawings/drawing1.xml"] = strToU8(DRAWING);
   files["xl/drawings/_rels/drawing1.xml.rels"] = strToU8(REL("../charts/chart1.xml", "chart"));
   const cols = vs.map((s, j) => ({ name: s.label, col: colL(j + 1), axis: s.axis }));
-  files["xl/charts/chart1.xml"] = strToU8(chartXml(opts.title, opts.type, cols, rows.length, opts.colors ?? EXCEL.palette, !built.xKind || built.xKind === "time"));
+  files["xl/charts/chart1.xml"] = strToU8(chartXml(opts.title, opts.type, cols, rows.length, opts.colors ?? EXCEL.palette, !built.xKind || built.xKind === "time", opts.look));
   let ct = strFromU8(files["[Content_Types].xml"]);
   ct = ct.replace("</Types>", '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>');
   files["[Content_Types].xml"] = strToU8(ct);

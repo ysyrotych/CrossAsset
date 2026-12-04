@@ -148,3 +148,13 @@ export interface FlowSpec {
   takeaway: string;
   source: string;
 }
+
+// ── User-added exhibit elements (display layer; survive rebuilds and copilot edits) ──
+export type ChartElement =
+  | { id: string; kind: "hline"; y: number; label: string; axis: "left" | "right" }
+  | { id: string; kind: "vline"; date: string; label: string }
+  | { id: string; kind: "shade"; from: string; to: string; label: string }
+  | { id: string; kind: "note"; text: string; x: number; y: number }          // x,y = fractions of the plot box; draggable
+  | { id: string; kind: "ma"; series: string; months: number }
+  | { id: string; kind: "trend"; series: string }
+  | { id: string; kind: "avg"; series: string };

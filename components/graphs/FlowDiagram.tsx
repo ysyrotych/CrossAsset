@@ -3,9 +3,9 @@
 // Logic-map exhibits drawn the way bank primers draw them: flat square boxes, hairline connectors,
 // numbered flows with a key, grouping by dashed outlines, house typography. No pills, shadows or bubbles.
 
-import { forwardRef, useMemo } from "react";
+import { forwardRef, useMemo, useRef } from "react";
 import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
-import { layoutFlow, nodeText, routeEdges } from "@/lib/graphs/layout";
+import { arrange, layoutFlow, nodeText, routeEdges, type Positions } from "@/lib/graphs/layout";
 import { STYLES } from "@/lib/graphs/styles";
 import type { Branding, FlowSpec, HouseStyle } from "@/lib/graphs/types";
 
@@ -63,19 +63,67 @@ function Frame({ spec, branding, t, exhibitNo, children }: { spec: FlowSpec; bra
   );
 }
 
-function Graph({ spec, t, mode }: { spec: FlowSpec; t: Theme; mode: FlowLabelMode }) {
-  const lay = useMemo(() => layoutFlow(spec), [spec]);
+export type FlowSel = { type: "node"; id: string } | { type: "edge"; i: number } | { type: "lane"; key: string } | null;
+export interface FlowEditor {
+  positions: Positions; laneOff: Positions; labelOff: Record<number, { x: number; y: number }>;
+  selected: FlowSel; onSelect: (s: FlowSel) => void;
+  onDrag: (patch: { positions?: Positions; laneOff?: Positions; labelOff?: Record<number, { x: number; y: number }> }, done: boolean) => void;
+  showLanes?: boolean;
+}
+
+const SNAP = 4;
+const snap = (v: number) => Math.round(v / SNAP) * SNAP;
+
+function Graph({ spec, t, mode, editor }: { spec: FlowSpec; t: Theme; mode: FlowLabelMode; editor?: FlowEditor }) {
+  const base = useMemo(() => layoutFlow(spec), [spec]);
+  const lay = useMemo(() => arrange(base, editor?.positions, editor?.laneOff), [base, editor?.positions, editor?.laneOff]);
   const numbered = mode === "numbered";
   const routes = useMemo(() => routeEdges(lay, spec.edges, { numbered }), [lay, spec.edges, numbered]);
   const byId = useMemo(() => new Map(spec.nodes.map((n) => [n.id, n])), [spec.nodes]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<null | { kind: "node" | "lane" | "label"; key: string; sx: number; sy: number; scale: number; ox: number; oy: number; moved: boolean; extra?: Positions }>(null);
   const kinds = [...new Set(spec.edges.map((e) => e.kind))].filter((k) => k in EDGE);
-  // Number flows in the order the model wrote them (it is asked to follow the cash cycle).
   const numberOf = new Map<number, number>();
   spec.edges.forEach((e, i) => { if (e.label && routes[i]) numberOf.set(i, numberOf.size + 1); });
+  const sel = editor?.selected;
+  const showLanes = editor?.showLanes ?? true;
+  const labelPos = (i: number) => {
+    const l = routes[i]?.label; if (!l) return null;
+    const o = editor?.labelOff[i];
+    return o ? { ...l, x: l.x + o.x, y: l.y + o.y } : l;
+  };
+
+  const begin = (e: React.PointerEvent, kind: "node" | "lane" | "label", key: string, ox: number, oy: number, extra?: Positions) => {
+    if (!editor || e.button !== 0) return;
+    e.stopPropagation();
+    const ctm = svgRef.current?.getScreenCTM();
+    drag.current = { kind, key, sx: e.clientX, sy: e.clientY, scale: ctm?.a || 1, ox, oy, moved: false, extra };
+    svgRef.current?.setPointerCapture(e.pointerId);
+    editor.onSelect(kind === "node" ? { type: "node", id: key } : kind === "lane" ? { type: "lane", key } : { type: "edge", i: +key });
+  };
+  const move = (e: React.PointerEvent, done = false) => {
+    const d = drag.current; if (!d || !editor) return;
+    const dx = (e.clientX - d.sx) / d.scale, dy = (e.clientY - d.sy) / d.scale;
+    if (!d.moved && Math.hypot(dx, dy) < 2) { if (done) drag.current = null; return; }
+    d.moved = true;
+    if (d.kind === "node") editor.onDrag({ positions: { ...editor.positions, [d.key]: { x: snap(d.ox + dx), y: snap(d.oy + dy) } } }, done);
+    else if (d.kind === "label") editor.onDrag({ labelOff: { ...editor.labelOff, [+d.key]: { x: d.ox + dx, y: d.oy + dy } } }, done);
+    else {
+      const positions = { ...editor.positions };
+      for (const [id, p] of Object.entries(d.extra ?? {})) positions[id] = { x: snap(p.x + dx), y: snap(p.y + dy) };
+      editor.onDrag({ laneOff: { ...editor.laneOff, [d.key]: { x: snap(d.ox + dx), y: snap(d.oy + dy) } }, positions }, done);
+    }
+    if (done) drag.current = null;
+  };
+  // stored frame = displayed − shift
+  const stored = (x: number, y: number) => ({ x: x - lay.shift.x, y: y - lay.shift.y });
 
   return (
     <>
-      <svg viewBox={`-14 -14 ${lay.width + 28} ${lay.height + 28}`} style={{ width: "100%", maxWidth: Math.max(560, lay.width * 1.05), height: "auto", display: "block", margin: "0 auto" }}>
+      <svg ref={svgRef} viewBox={`-14 -14 ${lay.width + 28} ${lay.height + 28}`}
+        onPointerMove={(e) => move(e)} onPointerUp={(e) => move(e, true)} onPointerCancel={(e) => move(e, true)}
+        onPointerDown={() => editor?.onSelect(null)}
+        style={{ width: "100%", maxWidth: Math.min(Math.max(560, lay.width * 1.05), lay.width * 1.35), height: "auto", display: "block", margin: "0 auto", touchAction: editor ? "none" : undefined, userSelect: "none" }}>
         <defs>
           {Object.entries(EDGE).map(([k, v]) => (
             <marker key={k} id={`fa-${k}`} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
@@ -83,25 +131,46 @@ function Graph({ spec, t, mode }: { spec: FlowSpec; t: Theme; mode: FlowLabelMod
             </marker>
           ))}
         </defs>
-        {lay.lanes.map((l, i) => (
-          <g key={`${l.name}${i}`}>
-            <rect x={l.x} y={l.y} width={l.w} height={l.h} fill="none" stroke={t.rule} strokeWidth={1} strokeDasharray="3 3" />
-            <text x={l.x + 10} y={l.y + 16} fontSize={9} fontWeight={700} fill={t.muted} letterSpacing="0.09em" fontFamily={t.font}>{l.name.toUpperCase()}</text>
-          </g>
-        ))}
+        {showLanes && lay.lanes.map((l, i) => {
+          const key = `${l.name}#${i}`;
+          const active = sel?.type === "lane" && sel.key === key;
+          return (
+            <g key={key}>
+              <rect x={l.x} y={l.y} width={l.w} height={l.h} fill="none" stroke={active ? t.accent : t.rule} strokeWidth={1} strokeDasharray="3 3" />
+              <text x={l.x + 10} y={l.y + 16} fontSize={9} fontWeight={700} fill={active ? t.accent : t.muted} letterSpacing="0.09em" fontFamily={t.font}
+                style={editor ? { cursor: "grab" } : undefined}
+                onPointerDown={(e) => {
+                  const o = editor?.laneOff[key] ?? { x: 0, y: 0 };
+                  const extra: Positions = {};
+                  for (const id of lay.members.get(key) ?? []) { const n = lay.nodes.find((x) => x.id === id); if (n) extra[id] = stored(n.x, n.y); }
+                  begin(e, "lane", key, o.x, o.y, extra);
+                }}>{l.name.toUpperCase()}</text>
+            </g>
+          );
+        })}
         {spec.edges.map((e, i) => {
           const r = routes[i];
           if (!r) return null;
           const st = EDGE[e.kind] ?? EDGE.flow;
-          return <path key={i} d={r.d} fill="none" stroke={st.stroke} strokeWidth={1.2} strokeLinejoin="round" strokeDasharray={st.dash} markerEnd={`url(#fa-${e.kind in EDGE ? e.kind : "flow"})`} />;
+          const active = sel?.type === "edge" && sel.i === i;
+          return (
+            <g key={i}>
+              {editor && <path d={r.d} fill="none" stroke="transparent" strokeWidth={10} style={{ cursor: "pointer" }}
+                onPointerDown={(ev) => { ev.stopPropagation(); editor.onSelect({ type: "edge", i }); }} />}
+              <path d={r.d} fill="none" stroke={st.stroke} strokeWidth={active ? 2.4 : 1.2} strokeLinejoin="round" strokeDasharray={st.dash} markerEnd={`url(#fa-${e.kind in EDGE ? e.kind : "flow"})`} pointerEvents="none" />
+            </g>
+          );
         })}
         {lay.nodes.map((n) => {
           const f = FILL[n.kind] ?? FILL.actor;
           const core = f.bg === "core";
           const txt = nodeText(n);
           const top = n.y + 11 + 11;
+          const active = sel?.type === "node" && sel.id === n.id;
           return (
-            <g key={n.id}>
+            <g key={n.id} style={editor ? { cursor: "move" } : undefined}
+              onPointerDown={(e) => { const p = stored(n.x, n.y); begin(e, "node", n.id, p.x, p.y); }}>
+              {active && <rect x={n.x - 4} y={n.y - 4} width={n.w + 8} height={n.h + 8} fill="none" stroke={t.accent} strokeWidth={1.2} strokeDasharray="4 3" />}
               <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={1.5} fill={core ? t.core : f.bg} />
               {txt.label.map((ln, i) => (
                 <text key={i} x={n.x + n.w / 2} y={top + i * 15} textAnchor="middle" fontSize={12} fontWeight={700} fill={core ? "#fff" : f.text ?? t.text} fontFamily={t.font}>{ln}</text>
@@ -113,16 +182,18 @@ function Graph({ spec, t, mode }: { spec: FlowSpec; t: Theme; mode: FlowLabelMod
           );
         })}
         {spec.edges.map((e, i) => {
-          const l = routes[i]?.label;
+          const l = labelPos(i);
           if (!l || !e.label) return null;
           const st = EDGE[e.kind] ?? EDGE.flow;
+          const o = editor?.labelOff[i] ?? { x: 0, y: 0 };
+          const grab = editor ? { style: { cursor: "grab" }, onPointerDown: (ev: React.PointerEvent) => begin(ev, "label", String(i), o.x, o.y) } : {};
           return numbered ? (
-            <g key={`l${i}`}>
-              <circle cx={l.x} cy={l.y} r={8.5} fill="#fff" stroke={st.stroke} strokeWidth={1.2} />
+            <g key={`l${i}`} {...grab}>
+              <circle cx={l.x} cy={l.y} r={8.5} fill="#fff" stroke={st.stroke} strokeWidth={sel?.type === "edge" && sel.i === i ? 2.2 : 1.2} />
               <text x={l.x} y={l.y + 3.4} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={st.stroke} fontFamily={t.font}>{numberOf.get(i)}</text>
             </g>
           ) : (
-            <text key={`l${i}`} x={l.x} y={l.y + 3.4} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={st.stroke} fontFamily={t.font}
+            <text key={`l${i}`} {...grab} x={l.x} y={l.y + 3.4} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={st.stroke} fontFamily={t.font}
               stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">{e.label}</text>
           );
         })}
@@ -216,14 +287,14 @@ function Bridge({ spec, t }: { spec: FlowSpec; t: Theme }) {
   );
 }
 
-export interface FlowDiagramProps { spec: FlowSpec; branding: Branding; styleId?: HouseStyle; labels?: FlowLabelMode; exhibitNo?: number }
+export interface FlowDiagramProps { spec: FlowSpec; branding: Branding; styleId?: HouseStyle; labels?: FlowLabelMode; exhibitNo?: number; editor?: FlowEditor }
 
-const FlowDiagram = forwardRef<HTMLDivElement, FlowDiagramProps>(function FlowDiagram({ spec, branding, styleId = "crossasset", labels = "numbered", exhibitNo = 1 }, ref) {
+const FlowDiagram = forwardRef<HTMLDivElement, FlowDiagramProps>(function FlowDiagram({ spec, branding, styleId = "crossasset", labels = "numbered", exhibitNo = 1, editor }, ref) {
   const t = themeOf(styleId);
   return (
     <div ref={ref}>
       <Frame spec={spec} branding={branding} t={t} exhibitNo={exhibitNo}>
-        {spec.kind === "market_map" ? <MarketMap spec={spec} t={t} /> : spec.kind === "bridge" ? <Bridge spec={spec} t={t} /> : <Graph spec={spec} t={t} mode={labels} />}
+        {spec.kind === "market_map" ? <MarketMap spec={spec} t={t} /> : spec.kind === "bridge" ? <Bridge spec={spec} t={t} /> : <Graph spec={spec} t={t} mode={labels} editor={editor} />}
       </Frame>
     </div>
   );

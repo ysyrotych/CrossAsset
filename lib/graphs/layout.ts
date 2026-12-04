@@ -112,8 +112,21 @@ const REGION_RX: [Region, RegExp][] = [
   ["top", /operat|product|partner|regulat|technolog|platform|infra|r&d|brand|government/i],
 ];
 
+// Boxes added by hand (or from a model that skipped lanes) get a group from what they are.
+const REGION_LANE: Record<Region, string> = { right: "Customers", left: "Suppliers", bottom: "Capital providers", top: "Operations", center: "Company" };
+function inferLane(n: FlowNode, core: FlowNode, spec: FlowSpec): string {
+  if (n.id === core.id) return core.lane?.trim() || "Company";
+  const text = `${n.label} ${n.sub ?? ""}`;
+  const hit = REGION_RX.find(([, rx]) => rx.test(text));
+  if (hit) return spec.nodes.find((x) => x.lane && REGION_RX.find(([r]) => r === hit[0])![1].test(x.lane))?.lane ?? REGION_LANE[hit[0]];
+  // Otherwise by direction of cash: pays the company → customer; is paid by it → supplier.
+  if (spec.edges.some((e) => e.from === n.id && e.to === core.id && e.kind === "money")) return "Customers";
+  if (spec.edges.some((e) => e.from === core.id && e.to === n.id && e.kind === "money")) return "Suppliers";
+  return "Partners";
+}
+
 function hubLayout(spec: FlowSpec, core: FlowNode): Layout {
-  const laneOf = (n: FlowNode) => n.lane?.trim() || "Main";
+  const laneOf = (n: FlowNode) => n.lane?.trim() || inferLane(n, core, spec);
   const laneNames = [...new Set(spec.nodes.map(laneOf))];
   const coreLane = laneOf(core);
   const region = new Map<string, Region>([[coreLane, "center"]]);
@@ -426,4 +439,41 @@ export function routeEdges(lay: Layout, edges: FlowEdge[], opts: { numbered?: bo
     }
     return { d: rounded(pts), pts, label };
   });
+}
+
+// ── Manual arrangement ───────────────────────────────────────────────────────
+// The editor stores user positions in the auto-layout's coordinate frame. Lanes keep their auto rectangle
+// (shifted when the whole lane is dragged) and grow to enclose members wherever they were moved.
+// Everything is then normalised to start at 0,0 so the router's bounds checks still hold; `shift` maps
+// the stored frame onto the displayed one.
+export type Positions = Record<string, { x: number; y: number }>;
+export interface Arranged extends Layout { shift: { x: number; y: number }; members: Map<string, string[]> }
+
+export function arrange(base: Layout, pos: Positions = {}, laneOff: Positions = {}): Arranged {
+  const members = new Map<string, string[]>();
+  base.lanes.forEach((l, i) => members.set(`${l.name}#${i}`, base.nodes.filter((n) => {
+    const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    return cx >= l.x && cx <= l.x + l.w && cy >= l.y && cy <= l.y + l.h;
+  }).map((n) => n.id)));
+  const nodes = base.nodes.map((n) => (pos[n.id] ? { ...n, x: pos[n.id].x, y: pos[n.id].y } : n));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const lanes = base.lanes.map((l, i) => {
+    const key = `${l.name}#${i}`, off = laneOff[key] ?? { x: 0, y: 0 };
+    let x0 = l.x + off.x, y0 = l.y + off.y, x1 = x0 + l.w, y1 = y0 + l.h;
+    for (const id of members.get(key) ?? []) {
+      const n = byId.get(id); if (!n) continue;
+      x0 = Math.min(x0, n.x - LANE_PAD); y0 = Math.min(y0, n.y - LANE_LABEL);
+      x1 = Math.max(x1, n.x + n.w + LANE_PAD); y1 = Math.max(y1, n.y + n.h + LANE_PAD);
+    }
+    return { name: l.name, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  });
+  const xs = [...nodes.map((n) => n.x), ...lanes.map((l) => l.x), 0], ys = [...nodes.map((n) => n.y), ...lanes.map((l) => l.y), 0];
+  const mx = Math.min(...xs), my = Math.min(...ys);
+  const width = Math.max(base.width, ...nodes.map((n) => n.x + n.w), ...lanes.map((l) => l.x + l.w)) - mx;
+  const height = Math.max(base.height, ...nodes.map((n) => n.y + n.h), ...lanes.map((l) => l.y + l.h)) - my;
+  return {
+    nodes: nodes.map((n) => ({ ...n, x: n.x - mx, y: n.y - my })),
+    lanes: lanes.map((l) => ({ ...l, x: l.x - mx, y: l.y - my })),
+    width, height, shift: { x: -mx, y: -my }, members,
+  };
 }
