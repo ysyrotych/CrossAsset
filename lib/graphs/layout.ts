@@ -47,7 +47,18 @@ function ranks(nodes: FlowNode[], edges: FlowEdge[]): Map<string, number> {
   return r;
 }
 
-const hOf = (n: FlowNode) => (n.sub ? H_SUB : H);
+// Text wrapping shared with the renderer so boxes always fit their text (no truncation).
+export function wrapText(text: string, max: number, lines = 2): string[] {
+  const words = text.split(/\s+/).filter(Boolean); const out: string[] = []; let cur = "";
+  for (const w of words) { if ((cur + " " + w).trim().length > max && cur) { out.push(cur); cur = w; } else cur = (cur + " " + w).trim(); }
+  if (cur) out.push(cur);
+  if (out.length > lines) { const keep = out.slice(0, lines); keep[lines - 1] = `${keep[lines - 1].replace(/[,;:]$/, "")}…`; return keep; }
+  return out;
+}
+export const LABEL_CHARS = 22, SUB_CHARS = 30;
+export const nodeText = (n: FlowNode) => ({ label: wrapText(n.label, LABEL_CHARS), sub: n.sub ? wrapText(n.sub, SUB_CHARS) : [] });
+const hOf = (n: FlowNode) => { const t = nodeText(n); return 22 + t.label.length * 15 + (t.sub.length ? 6 + t.sub.length * 13 : 0); };
+void H; void H_SUB;
 
 export function layoutFlow(spec: FlowSpec): Layout {
   const valid = new Set(spec.nodes.map((n) => n.id));
@@ -330,9 +341,10 @@ function rounded(pts: P[], r = 10): string {
   return `${d} L${z[0]},${z[1]}`;
 }
 
-export function routeEdges(lay: Layout, edges: FlowEdge[]): (Routed | null)[] {
+export function routeEdges(lay: Layout, edges: FlowEdge[], opts: { numbered?: boolean } = {}): (Routed | null)[] {
   const byId = new Map(lay.nodes.map((n) => [n.id, n]));
   const boxes = lay.nodes.map((n) => ({ id: n.id, r: { x: n.x - 6, y: n.y - 6, w: n.w + 12, h: n.h + 12 } }));
+  const titles = lay.lanes.map((l) => ({ x: l.x, y: l.y, w: Math.min(l.w, l.name.length * 7 + 28), h: LANE_LABEL - 6 }));
   const segsOf = (pts: P[]) => pts.slice(1).map((q, i) => [pts[i], q] as [P, P]);
 
   // Pass 1: choose a route shape per edge (shortest edges first so they get the clean paths).
@@ -345,6 +357,7 @@ export function routeEdges(lay: Layout, edges: FlowEdge[]): (Routed | null)[] {
     let c = 0;
     for (const [p, q] of segsOf(pts)) {
       for (const bx of boxes) if (bx.id !== a && bx.id !== b && segHitsRect(p, q, bx.r)) c += 1000;
+      for (const t of titles) if (segHitsRect(p, q, t)) c += 250;
       for (const other of routed) for (const [u, v] of segsOf(other)) { c += collinearOverlap(p, q, u, v) * 8; if (crosses(p, q, u, v)) c += 40; }
       c += Math.hypot(q[0] - p[0], q[1] - p[1]) / 12;
     }
@@ -395,7 +408,7 @@ export function routeEdges(lay: Layout, edges: FlowEdge[]): (Routed | null)[] {
     if (!pts) return null;
     let label: Routed["label"];
     if (e.label) {
-      const w = e.label.length * 5.5 + 16;
+      const w = opts.numbered ? 20 : e.label.length * 5.3 + 8;
       let best: { r: Rect; x: number; y: number; c: number } | null = null;
       const segs = segsOf(pts).map((s, k) => ({ s, k, len: Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]) })).sort((x, y) => y.len - x.len);
       for (const { s: [p, q], len } of segs) for (const t of [0.5, 0.35, 0.65, 0.22, 0.78]) for (const side of [0, -1, 1]) {

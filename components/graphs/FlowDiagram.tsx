@@ -1,44 +1,60 @@
 "use client";
 
+// Logic-map exhibits drawn the way bank primers draw them: flat square boxes, hairline connectors,
+// numbered flows with a key, grouping by dashed outlines, house typography. No pills, shadows or bubbles.
+
 import { forwardRef, useMemo } from "react";
 import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
-import { layoutFlow, routeEdges } from "@/lib/graphs/layout";
-import type { Branding, FlowSpec } from "@/lib/graphs/types";
+import { layoutFlow, nodeText, routeEdges } from "@/lib/graphs/layout";
+import { STYLES } from "@/lib/graphs/styles";
+import type { Branding, FlowSpec, HouseStyle } from "@/lib/graphs/types";
 
-const FONT = "var(--font-sans), 'Helvetica Neue', Arial, sans-serif";
-const NAVY = "#0c1b38";
+export type FlowLabelMode = "numbered" | "inline";
 
-const NODE: Record<string, { bg: string; border: string; text: string; sub: string }> = {
-  core:     { bg: NAVY,      border: NAVY,      text: "#ffffff", sub: "rgba(255,255,255,0.7)" },
-  actor:    { bg: "#ffffff", border: "#d5dbe5", text: NAVY,      sub: "#6b7280" },
-  asset:    { bg: "#ffffff", border: "#d5dbe5", text: NAVY,      sub: "#6b7280" },
-  metric:   { bg: "#ffffff", border: "#d5dbe5", text: NAVY,      sub: "#6b7280" },
-  risk:     { bg: "#fff6f5", border: "#efc4c0", text: "#9b2c25", sub: "#a8605b" },
-  decision: { bg: "#fffaf0", border: "#ecd3a3", text: "#7a520a", sub: "#8a6a2c" },
-};
-const EDGE: Record<string, { stroke: string; dash?: string }> = {
-  flow: { stroke: "#7c8798" }, money: { stroke: "#2f6fde" }, risk: { stroke: "#c4433b", dash: "5 4" }, control: { stroke: "#8b7bb0", dash: "2 4" },
+interface Theme {
+  font: string; text: string; muted: string; accent: string; core: string; label: string; topRule: number; rule: string;
+}
+const themeOf = (id: HouseStyle): Theme => {
+  const s = STYLES[id] ?? STYLES.crossasset;
+  return { font: s.font, text: s.text, muted: s.muted, accent: s.accent, core: s.palette[0], label: s.label, topRule: s.topRule, rule: "#c9cfd9" };
 };
 
-function Frame({ spec, branding, children }: { spec: FlowSpec; branding: Branding; children: React.ReactNode }) {
+const FILL: Record<string, { bg: string; text?: string; sub?: string }> = {
+  core: { bg: "core" },
+  actor: { bg: "#edf0f5" },
+  asset: { bg: "#e4ebf6" },
+  metric: { bg: "#e5f0ea" },
+  risk: { bg: "#f8e7e5", text: "#8a1f17", sub: "#8f5650" },
+  decision: { bg: "#fbf1dc", text: "#6b4708", sub: "#7d6537" },
+};
+const EDGE: Record<string, { stroke: string; dash?: string; name: string }> = {
+  money: { stroke: "#1d6b4a", name: "Cash flow" },
+  flow: { stroke: "#4f5a6b", name: "Product / service flow" },
+  risk: { stroke: "#b3261e", dash: "4 3", name: "Risk transmission" },
+  control: { stroke: "#6b5b95", dash: "1.5 3", name: "Control / ownership" },
+};
+
+function Frame({ spec, branding, t, exhibitNo, children }: { spec: FlowSpec; branding: Branding; t: Theme; exhibitNo: number; children: React.ReactNode }) {
   return (
-    <div style={{ background: "#fff", fontFamily: FONT, color: NAVY, padding: "22px 24px 16px" }}>
-      <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3 }}><span style={{ color: "#2f6fde" }}>Exhibit: </span>{spec.title}</div>
-      {spec.subtitle && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 3, marginBottom: 14 }}>{spec.subtitle}</div>}
-      {children}
+    <div style={{ background: "#fff", fontFamily: t.font, color: t.text, padding: "22px 26px 16px", borderTop: t.topRule ? `${t.topRule}px solid ${t.accent}` : undefined }}>
+      <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3, letterSpacing: "-0.005em" }}>
+        <span style={{ color: t.accent }}>{t.label} {exhibitNo}: </span>{spec.title}
+      </div>
+      {spec.subtitle && <div style={{ fontSize: 12, color: t.muted, marginTop: 3 }}>{spec.subtitle}</div>}
+      <div style={{ marginTop: 16 }}>{children}</div>
       {spec.takeaway && (
-        <div style={{ marginTop: 14, padding: "10px 12px", background: "#f6f8fb", borderLeft: "3px solid #2f6fde", fontSize: 12.5, lineHeight: 1.5 }}>
-          <b>So what: </b>{spec.takeaway}
+        <div style={{ marginTop: 14, paddingTop: 10, borderTop: `1px solid ${t.rule}`, fontSize: 12, lineHeight: 1.5 }}>
+          <span style={{ fontWeight: 700 }}>Takeaway: </span>{spec.takeaway}
         </div>
       )}
-      {spec.source && <div style={{ fontSize: 10.5, color: "#6b7280", marginTop: 8 }}>Source: {spec.source.replace(/^Source:\s*/i, "")}</div>}
+      {spec.source && <div style={{ fontSize: 10.5, color: t.muted, marginTop: 8 }}>Source: {spec.source.replace(/^Source:\s*/i, "").replace(/\.$/, "")}.</div>}
       {branding.show && (
         <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid #eceef2", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {branding.showLogo && <span style={{ display: "inline-flex", transform: "scale(0.62)", transformOrigin: "left center", width: 20 }}><CrossAssetLogo variant="mark" color="dark" /></span>}
             <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.02em" }}>{branding.tagline}</span>
           </div>
-          <span style={{ fontSize: 10, color: "#6b7280", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+          <span style={{ fontSize: 10, color: t.muted, letterSpacing: "0.08em", textTransform: "uppercase" }}>
             {new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
           </span>
         </div>
@@ -47,55 +63,52 @@ function Frame({ spec, branding, children }: { spec: FlowSpec; branding: Brandin
   );
 }
 
-function wrap(text: string, max: number): string[] {
-  const words = text.split(/\s+/); const lines: string[] = []; let cur = "";
-  for (const w of words) { if ((cur + " " + w).trim().length > max && cur) { lines.push(cur); cur = w; } else cur = (cur + " " + w).trim(); }
-  if (cur) lines.push(cur);
-  return lines.slice(0, 2);
-}
-
-function Graph({ spec }: { spec: FlowSpec }) {
+function Graph({ spec, t, mode }: { spec: FlowSpec; t: Theme; mode: FlowLabelMode }) {
   const lay = useMemo(() => layoutFlow(spec), [spec]);
-  const routes = useMemo(() => routeEdges(lay, spec.edges), [lay, spec.edges]);
-  const ACCENT: Record<string, string> = { asset: "#2f6fde", metric: "#147a4f", risk: "#c4433b", decision: "#c98a12" };
-  const kinds = [...new Set(spec.edges.map((e) => e.kind))];
+  const numbered = mode === "numbered";
+  const routes = useMemo(() => routeEdges(lay, spec.edges, { numbered }), [lay, spec.edges, numbered]);
+  const byId = useMemo(() => new Map(spec.nodes.map((n) => [n.id, n])), [spec.nodes]);
+  const kinds = [...new Set(spec.edges.map((e) => e.kind))].filter((k) => k in EDGE);
+  // Number flows in the order the model wrote them (it is asked to follow the cash cycle).
+  const numberOf = new Map<number, number>();
+  spec.edges.forEach((e, i) => { if (e.label && routes[i]) numberOf.set(i, numberOf.size + 1); });
+
   return (
     <>
-      <svg viewBox={`-12 -12 ${lay.width + 24} ${lay.height + 24}`} style={{ width: "100%", maxWidth: Math.max(560, lay.width * 1.05), height: "auto", display: "block", margin: "0 auto" }}>
+      <svg viewBox={`-14 -14 ${lay.width + 28} ${lay.height + 28}`} style={{ width: "100%", maxWidth: Math.max(560, lay.width * 1.05), height: "auto", display: "block", margin: "0 auto" }}>
         <defs>
-          <filter id="nodeShadow" x="-10%" y="-10%" width="120%" height="140%">
-            <feDropShadow dx="0" dy="1" stdDeviation="1.6" floodColor="#0c1b38" floodOpacity="0.08" />
-          </filter>
           {Object.entries(EDGE).map(([k, v]) => (
-            <marker key={k} id={`arr-${k}`} viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M0,1 L10,5 L0,9 z" fill={v.stroke} />
+            <marker key={k} id={`fa-${k}`} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+              <path d="M0,0.5 L10,5 L0,9.5 z" fill={v.stroke} />
             </marker>
           ))}
         </defs>
         {lay.lanes.map((l, i) => (
           <g key={`${l.name}${i}`}>
-            <rect x={l.x} y={l.y} width={l.w} height={l.h} rx={12} fill="#f5f7fa" stroke="#eceff4" />
-            <text x={l.x + 14} y={l.y + 18} fontSize={9.5} fontWeight={700} fill="#94a0b4" letterSpacing="0.1em" fontFamily={FONT}>{l.name.toUpperCase()}</text>
+            <rect x={l.x} y={l.y} width={l.w} height={l.h} fill="none" stroke={t.rule} strokeWidth={1} strokeDasharray="3 3" />
+            <text x={l.x + 10} y={l.y + 16} fontSize={9} fontWeight={700} fill={t.muted} letterSpacing="0.09em" fontFamily={t.font}>{l.name.toUpperCase()}</text>
           </g>
         ))}
         {spec.edges.map((e, i) => {
           const r = routes[i];
           if (!r) return null;
           const st = EDGE[e.kind] ?? EDGE.flow;
-          return <path key={i} d={r.d} fill="none" stroke={st.stroke} strokeWidth={1.5} strokeLinejoin="round" strokeDasharray={st.dash} markerEnd={`url(#arr-${e.kind in EDGE ? e.kind : "flow"})`} />;
+          return <path key={i} d={r.d} fill="none" stroke={st.stroke} strokeWidth={1.2} strokeLinejoin="round" strokeDasharray={st.dash} markerEnd={`url(#fa-${e.kind in EDGE ? e.kind : "flow"})`} />;
         })}
         {lay.nodes.map((n) => {
-          const c = NODE[n.kind] ?? NODE.actor;
-          const lines = wrap(n.label, 22);
-          const cy = n.y + (n.sub ? 22 : n.h / 2 + 4) - (lines.length - 1) * 6;
+          const f = FILL[n.kind] ?? FILL.actor;
+          const core = f.bg === "core";
+          const txt = nodeText(n);
+          const top = n.y + 11 + 11;
           return (
             <g key={n.id}>
-              <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={n.kind === "decision" ? 16 : 9} fill={c.bg} stroke={c.border} strokeWidth={n.kind === "core" ? 0 : 1} filter="url(#nodeShadow)" />
-              {ACCENT[n.kind] && <rect x={n.x} y={n.y + 8} width={3} height={n.h - 16} rx={1.5} fill={ACCENT[n.kind]} />}
-              {lines.map((ln, i) => (
-                <text key={i} x={n.x + n.w / 2} y={cy + i * 13} textAnchor="middle" fontSize={12} fontWeight={650} fill={c.text} fontFamily={FONT}>{ln}</text>
+              <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={1.5} fill={core ? t.core : f.bg} />
+              {txt.label.map((ln, i) => (
+                <text key={i} x={n.x + n.w / 2} y={top + i * 15} textAnchor="middle" fontSize={12} fontWeight={700} fill={core ? "#fff" : f.text ?? t.text} fontFamily={t.font}>{ln}</text>
               ))}
-              {n.sub && <text x={n.x + n.w / 2} y={n.y + n.h - 12} textAnchor="middle" fontSize={10.5} fill={c.sub} fontFamily={FONT}>{n.sub.length > 30 ? n.sub.slice(0, 29) + "…" : n.sub}</text>}
+              {txt.sub.map((ln, i) => (
+                <text key={`s${i}`} x={n.x + n.w / 2} y={top + txt.label.length * 15 + 5 + i * 13} textAnchor="middle" fontSize={10} fill={core ? "rgba(255,255,255,0.75)" : f.sub ?? t.muted} fontFamily={t.font}>{ln}</text>
+              ))}
             </g>
           );
         })}
@@ -103,20 +116,39 @@ function Graph({ spec }: { spec: FlowSpec }) {
           const l = routes[i]?.label;
           if (!l || !e.label) return null;
           const st = EDGE[e.kind] ?? EDGE.flow;
-          return (
+          return numbered ? (
             <g key={`l${i}`}>
-              <rect x={l.x - l.w / 2} y={l.y - 9} width={l.w} height={18} rx={4} fill="#fff" stroke={st.stroke} strokeOpacity={0.28} />
-              <text x={l.x} y={l.y + 3.5} fontSize={10} textAnchor="middle" fill={e.kind === "flow" ? "#4b5563" : st.stroke} fontWeight={600} fontFamily={FONT}>{e.label}</text>
+              <circle cx={l.x} cy={l.y} r={8.5} fill="#fff" stroke={st.stroke} strokeWidth={1.2} />
+              <text x={l.x} y={l.y + 3.4} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={st.stroke} fontFamily={t.font}>{numberOf.get(i)}</text>
             </g>
+          ) : (
+            <text key={`l${i}`} x={l.x} y={l.y + 3.4} textAnchor="middle" fontSize={9.5} fontWeight={600} fill={st.stroke} fontFamily={t.font}
+              stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">{e.label}</text>
           );
         })}
       </svg>
+
+      {numbered && numberOf.size > 0 && (
+        <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: "5px 22px", fontSize: 11, lineHeight: 1.35 }}>
+          {spec.edges.map((e, i) => {
+            const k = numberOf.get(i);
+            if (!k) return null;
+            const st = EDGE[e.kind] ?? EDGE.flow;
+            return (
+              <div key={i} style={{ display: "flex", gap: 7, alignItems: "baseline" }}>
+                <span style={{ flex: "none", width: 15, height: 15, borderRadius: 8, border: `1.2px solid ${st.stroke}`, color: st.stroke, fontSize: 9, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", transform: "translateY(3px)" }}>{k}</span>
+                <span><span style={{ fontWeight: 600 }}>{e.label}</span><span style={{ color: t.muted }}> · {byId.get(e.from)?.label} → {byId.get(e.to)?.label}</span></span>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {kinds.length > 1 && (
-        <div style={{ display: "flex", gap: 16, marginTop: 8, fontSize: 10.5, color: "#6b7280" }}>
+        <div style={{ display: "flex", gap: 18, marginTop: 10, fontSize: 10.5, color: t.muted }}>
           {kinds.map((k) => (
             <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke={EDGE[k]?.stroke} strokeWidth="2" strokeDasharray={EDGE[k]?.dash} /></svg>
-              {{ flow: "Product / service flow", money: "Cash flow", risk: "Risk transmission", control: "Control / ownership" }[k]}
+              <svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke={EDGE[k].stroke} strokeWidth="1.5" strokeDasharray={EDGE[k].dash} /></svg>
+              {EDGE[k].name}
             </span>
           ))}
         </div>
@@ -125,17 +157,17 @@ function Graph({ spec }: { spec: FlowSpec }) {
   );
 }
 
-function MarketMap({ spec }: { spec: FlowSpec }) {
+function MarketMap({ spec, t }: { spec: FlowSpec; t: Theme }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(spec.groups.length, 4)}, minmax(0, 1fr))`, gap: 12 }}>
-      {spec.groups.map((g, gi) => (
-        <div key={g.name} style={{ border: "1px solid #e5e7eb", borderRadius: 8, overflow: "hidden" }}>
-          <div style={{ background: gi % 2 ? "#2f6fde" : NAVY, color: "#fff", fontSize: 11.5, fontWeight: 700, padding: "8px 10px", letterSpacing: "0.04em" }}>{g.name}</div>
-          <div style={{ padding: 8, display: "grid", gap: 6 }}>
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(spec.groups.length, 4)}, minmax(0, 1fr))`, gap: 14 }}>
+      {spec.groups.map((g) => (
+        <div key={g.name}>
+          <div style={{ background: t.core, color: "#fff", fontSize: 11, fontWeight: 700, padding: "7px 9px", letterSpacing: "0.04em", textTransform: "uppercase" }}>{g.name}</div>
+          <div>
             {g.items.map((it) => (
-              <div key={it.label} style={{ background: "#f6f8fb", borderRadius: 6, padding: "7px 9px" }}>
+              <div key={it.label} style={{ borderBottom: `1px solid ${t.rule}`, padding: "7px 2px" }}>
                 <div style={{ fontSize: 12, fontWeight: 700 }}>{it.label}</div>
-                {it.sub && <div style={{ fontSize: 10.5, color: "#5b6474", marginTop: 1 }}>{it.sub}</div>}
+                {it.sub && <div style={{ fontSize: 10.5, color: t.muted, marginTop: 1 }}>{it.sub}</div>}
               </div>
             ))}
           </div>
@@ -145,7 +177,7 @@ function MarketMap({ spec }: { spec: FlowSpec }) {
   );
 }
 
-function Bridge({ spec }: { spec: FlowSpec }) {
+function Bridge({ spec, t }: { spec: FlowSpec; t: Theme }) {
   const steps = spec.bridge;
   const bars: (FlowSpec["bridge"][number] & { lo: number; hi: number; total: boolean })[] = [];
   for (let i = 0, run = 0; i < steps.length; i++) {
@@ -159,35 +191,39 @@ function Bridge({ spec }: { spec: FlowSpec }) {
   const y = (v: number) => pad + ((maxV - v) / (maxV - minV || 1)) * plotH;
   const bw = (W - 40) / steps.length;
   const fmt = (v: number) => `${v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 1 })}`;
+  const wrap = (s: string) => { const w = s.split(" "); const out: string[] = []; let c = ""; for (const x of w) { if ((c + " " + x).trim().length > 14 && c) { out.push(c); c = x; } else c = (c + " " + x).trim(); } if (c) out.push(c); return out.slice(0, 2); };
   return (
     <svg viewBox={`0 0 ${W} ${Hh}`} style={{ width: "100%", height: "auto" }}>
-      <line x1={20} x2={W - 20} y1={y(0)} y2={y(0)} stroke="#94a3b8" />
+      <line x1={20} x2={W - 20} y1={y(0)} y2={y(0)} stroke={t.muted} strokeWidth={0.8} />
       {bars.map((b, i) => {
         const x = 20 + i * bw + bw * 0.18, w = bw * 0.64;
-        const fill = b.total ? NAVY : b.value >= 0 ? "#147a4f" : "#c4433b";
+        const fill = b.total ? t.core : b.value >= 0 ? "#1d6b4a" : "#b3261e";
         const next = bars[i + 1];
         const level = b.total ? b.hi : (b.value >= 0 ? b.hi : b.lo);
         return (
           <g key={i}>
-            <rect x={x} y={y(b.hi)} width={w} height={Math.max(1, y(b.lo) - y(b.hi))} fill={fill} rx={1.5} />
-            <text x={x + w / 2} y={y(b.hi) - 6} textAnchor="middle" fontSize={11} fontWeight={700} fill={NAVY} fontFamily={FONT}>{b.total ? fmt(b.hi) : `${b.value >= 0 ? "+" : ""}${fmt(b.value)}`}</text>
-            {next && <line x1={x + w} x2={x + bw} y1={y(level)} y2={y(level)} stroke="#94a3b8" strokeDasharray="3 2" />}
-            {wrap(b.label, 14).map((ln, j) => (
-              <text key={j} x={x + w / 2} y={Hh - 30 + j * 12} textAnchor="middle" fontSize={10.5} fill="#374151" fontFamily={FONT}>{ln}</text>
+            <rect x={x} y={y(b.hi)} width={w} height={Math.max(1, y(b.lo) - y(b.hi))} fill={fill} />
+            <text x={x + w / 2} y={y(b.hi) - 6} textAnchor="middle" fontSize={11} fontWeight={700} fill={t.text} fontFamily={t.font}>{b.total ? fmt(b.hi) : `${b.value >= 0 ? "+" : ""}${fmt(b.value)}`}</text>
+            {next && <line x1={x + w} x2={x + bw} y1={y(level)} y2={y(level)} stroke={t.muted} strokeWidth={0.8} strokeDasharray="2 2" />}
+            {wrap(b.label).map((ln, j) => (
+              <text key={j} x={x + w / 2} y={Hh - 30 + j * 12} textAnchor="middle" fontSize={10.5} fill={t.text} fontFamily={t.font}>{ln}</text>
             ))}
           </g>
         );
       })}
-      {spec.unit && <text x={20} y={14} fontSize={10.5} fill="#6b7280" fontFamily={FONT}>{spec.unit}</text>}
+      {spec.unit && <text x={20} y={14} fontSize={10.5} fill={t.muted} fontFamily={t.font}>{spec.unit}</text>}
     </svg>
   );
 }
 
-const FlowDiagram = forwardRef<HTMLDivElement, { spec: FlowSpec; branding: Branding }>(function FlowDiagram({ spec, branding }, ref) {
+export interface FlowDiagramProps { spec: FlowSpec; branding: Branding; styleId?: HouseStyle; labels?: FlowLabelMode; exhibitNo?: number }
+
+const FlowDiagram = forwardRef<HTMLDivElement, FlowDiagramProps>(function FlowDiagram({ spec, branding, styleId = "crossasset", labels = "numbered", exhibitNo = 1 }, ref) {
+  const t = themeOf(styleId);
   return (
     <div ref={ref}>
-      <Frame spec={spec} branding={branding}>
-        {spec.kind === "market_map" ? <MarketMap spec={spec} /> : spec.kind === "bridge" ? <Bridge spec={spec} /> : <Graph spec={spec} />}
+      <Frame spec={spec} branding={branding} t={t} exhibitNo={exhibitNo}>
+        {spec.kind === "market_map" ? <MarketMap spec={spec} t={t} /> : spec.kind === "bridge" ? <Bridge spec={spec} t={t} /> : <Graph spec={spec} t={t} mode={labels} />}
       </Frame>
     </div>
   );

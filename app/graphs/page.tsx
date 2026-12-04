@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import InstitutionalChart from "@/components/graphs/InstitutionalChart";
 import ExcelChart, { type ExcelType } from "@/components/graphs/ExcelChart";
-import FlowDiagram from "@/components/graphs/FlowDiagram";
+import FlowDiagram, { type FlowLabelMode } from "@/components/graphs/FlowDiagram";
 import { STYLES } from "@/lib/graphs/styles";
 import { copyPNG, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
@@ -739,6 +739,9 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
   const [spec, setSpec] = useState<FlowSpec | null>(null);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const [docInfo, setDocInfo] = useState<{ chars: number; pages: number } | null>(null);
+  const [flowStyle, setFlowStyle] = useState<HouseStyle>("crossasset");
+  const [labelMode, setLabelMode] = useState<FlowLabelMode>("numbered");
+  const [flowNo, setFlowNo] = useState(1);
   const ref = useRef<HTMLDivElement>(null);
   const k = FLOW_KINDS.find((x) => x.id === kind)!;
 
@@ -793,7 +796,16 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
         )}
         {spec && !busy && (
           <>
-            <div className={`${card} overflow-hidden`}><FlowDiagram ref={ref} spec={spec} branding={branding} /></div>
+            <div className={`${card} flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3`}>
+              <select value={flowStyle} onChange={(e) => setFlowStyle(e.target.value as HouseStyle)} className="h-7 rounded-md border border-[#e5e7eb] bg-white px-2 text-[12.5px]">
+                {(Object.keys(STYLES) as HouseStyle[]).map((id) => <option key={id} value={id}>{STYLES[id].name}</option>)}
+              </select>
+              <Seg size="xs" value={labelMode} options={[{ id: "numbered", label: "Numbered key" }, { id: "inline", label: "Inline labels" }]} onChange={setLabelMode} />
+              <label className="flex items-center gap-1.5 text-[12px] text-[#4b5563]">{STYLES[flowStyle].label} #
+                <input type="number" min={1} value={flowNo} onChange={(e) => setFlowNo(Math.max(1, +e.target.value || 1))} className="h-7 w-14 rounded-md border border-[#e5e7eb] px-2 text-[12.5px]" />
+              </label>
+            </div>
+            <div className={`${card} overflow-hidden`}><FlowDiagram ref={ref} spec={spec} branding={branding} styleId={flowStyle} labels={labelMode} exhibitNo={flowNo} /></div>
             <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
               <span className={`${label} mr-1`}>Export</span>
               <button className={btnGhost} onClick={() => ref.current && exportPNG(ref.current, spec.title)}>PNG (3×)</button>

@@ -303,16 +303,16 @@ export function describeChange(a: ChartConfig, b: ChartConfig): string[] {
 // ── Flow / logic maps ─────────────────────────────────────────────────────────
 
 const FlowZ = z.object({
-  title: z.string().describe("Headline stating the insight of the diagram"),
-  subtitle: z.string(),
+  title: z.string().describe("Sell-side exhibit headline stating the insight, sentence case, ≤ 12 words (e.g. 'Concentrate economics let PepsiCo keep the margin while bottlers carry the capex')"),
+  subtitle: z.string().describe("Plain description of what is mapped, ≤ 10 words, e.g. 'Simplified flow of goods and cash, FY2025'"),
   orientation: z.enum(["LR", "TB"]),
   nodes: z.array(z.object({
-    id: z.string(), label: z.string().describe("≤ 4 words"), sub: z.string().describe("≤ 7 words of detail, e.g. a key number; empty if none"),
+    id: z.string(), label: z.string().describe("≤ 3 words, a proper noun or role (e.g. 'Bottlers', 'Frito-Lay')"), sub: z.string().describe("≤ 6 words: a hard fact such as a number or share from the source (e.g. '~60% of revenue'); empty if none known"),
     kind: z.enum(["core", "actor", "asset", "metric", "risk", "decision"]),
-    lane: z.string().describe("Swimlane/stage name grouping related nodes, e.g. 'Capital', 'Operations', 'Customers'"),
+    lane: z.string().describe("Group name, one word or two: e.g. 'Suppliers', 'Company', 'Customers', 'Capital', 'Operations'. 3–5 groups total."),
   })),
   edges: z.array(z.object({
-    from: z.string(), to: z.string(), label: z.string().describe("≤ 4 words, empty if obvious"),
+    from: z.string(), to: z.string(), label: z.string().describe("≤ 6 words, read in a numbered key below the diagram, e.g. 'Pays for concentrate' or 'Ships finished drinks'"),
     kind: z.enum(["flow", "money", "risk", "control"]),
   })),
   groups: z.array(z.object({ name: z.string(), items: z.array(z.object({ label: z.string(), sub: z.string() })) })),
@@ -332,7 +332,8 @@ const FLOW_GUIDE: Record<FlowKind, string> = {
 };
 
 export async function flow(kind: FlowKind, description: string, document: string) {
-  const system = `You design logic diagrams for an institutional research publication. You extract the real structure of the business or argument — not generic boxes. Use specific names and numbers from the description or document; never invent figures (leave sub empty instead). Node ids must be unique short slugs and every edge must reference existing ids.
+  const system = `You design logic diagrams for an institutional research publication (think a Goldman Sachs or Morgan Stanley initiation primer). You extract the real structure of the business or argument — not generic boxes.
+Restraint is the style: 7–10 nodes, at most 12 edges, one core node. Order the edges in the sequence a reader should follow (e.g. the cash cycle from customer to company to capital providers) because they are numbered 1, 2, 3 in a key. Do not draw both directions of every relationship — only flows that matter for the insight. Avoid metric-only boxes like 'Free cash flow' unless the insight is about it. Use specific names and numbers from the description or document; never invent figures (leave sub empty instead). Node ids must be unique short slugs and every edge must reference existing ids.
 Diagram type: ${FLOW_GUIDE[kind]}`;
   const user = `REQUEST: ${description || "Build the most insightful diagram from the document."}${document ? `\n\nDOCUMENT:\n${document}` : ""}`;
   const { data, usage } = await structured(WRITER_MODEL, system, user, FlowZ, "medium", 8000);
