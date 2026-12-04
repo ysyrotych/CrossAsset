@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
   const seen = new Set(local.map((r) => `${r.source}:${r.code}`));
   const rest = live.filter((r) => !seen.has(`${r.source}:${r.code}`));
   // An exact ticker or name hit from the live search beats loose catalog matches.
-  const exact = rest.filter((r) => r.code.toUpperCase() === q.toUpperCase() || r.label.toLowerCase().startsWith(q.toLowerCase()));
+  const localNamed = local.some((r) => r.label.toLowerCase().startsWith(q.toLowerCase()));   // e.g. "gold" → Gold futures, not Barrick (GOLD)
+  const exact = localNamed ? [] : rest.filter((r) => r.code.toUpperCase() === q.toUpperCase() || r.label.toLowerCase().startsWith(q.toLowerCase()));
   return NextResponse.json({ results: [...exact, ...local, ...rest.filter((r) => !exact.includes(r))].slice(0, 14) });
 }
