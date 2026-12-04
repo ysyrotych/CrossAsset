@@ -16,6 +16,7 @@ export interface SeriesDef {
   axis: "left" | "right";
   render?: "line" | "bar" | "area";
   hidden?: boolean;      // fetched only to feed a derived series
+  invert?: boolean;      // plot on an inverted axis (e.g. real yields vs gold)
 }
 
 export interface DerivedDef {

@@ -31,6 +31,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   const visible = built.series.filter((s) => !hidden.has(s.id) && s.points.length);
   const hasLeft = visible.some((s) => s.axis === "left");
   const hasRight = visible.some((s) => s.axis === "right");
+  const invertedRight = cfg.series.some((d) => d.invert && d.axis === "right" && !d.hidden);
   const color = (s: ResolvedSeries) => st.palette[visible.indexOf(s) % st.palette.length];
   const mixed = visible.some((s) => s.derived) && visible.some((s) => !s.derived);
 
@@ -46,7 +47,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   const unitOf = (axis: "left" | "right") => [...new Set(visible.filter((s) => s.axis === axis).map((s) => s.unit))].join(" / ");
   const leftUnit = unitOf("left"), rightUnit = unitOf("right");
   const axisTick = { fontSize: 11, fill: st.axis, fontFamily: st.font };
-  const legendLabel = (s: ResolvedSeries) => `${s.label}${hasLeft && s.axis === "right" && !/rhs/i.test(s.label) ? " (rhs)" : ""}`;
+  const legendLabel = (s: ResolvedSeries) => `${s.label.replace(/\s*\((rhs|inverted)[^)]*\)/gi, "")}${hasLeft && s.axis === "right" ? (invertedRight ? " (rhs, inverted)" : " (rhs)") : ""}`;
   const logOk = cfg.options.logScale && visible.every((s) => s.points.every((p) => p.v > 0));
 
   const endLabel = (s: ResolvedSeries) => function EndLabel(props: { x?: number | string; y?: number | string; index?: number; value?: unknown }) {
@@ -114,7 +115,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
         <YAxis yAxisId="left" hide={!hasLeft} orientation="left" tick={axisTick} tickLine={false} axisLine={false} width={52}
           tickFormatter={(v) => fmtValue(v, leftUnit)} scale={logOk ? "log" : "auto"} domain={logOk ? ["auto", "auto"] : ["auto", "auto"]} allowDataOverflow={false} />
         <YAxis yAxisId="right" hide={!hasRight} orientation="right" tick={axisTick} tickLine={false} axisLine={false} width={52}
-          tickFormatter={(v) => fmtValue(v, rightUnit)} domain={["auto", "auto"]} />
+          tickFormatter={(v) => fmtValue(v, rightUnit)} domain={["auto", "auto"]} reversed={invertedRight} />
         {refLines}
         {tooltip}
         {visible.map((s) => {

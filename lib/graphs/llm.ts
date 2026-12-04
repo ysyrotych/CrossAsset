@@ -41,6 +41,7 @@ const SeriesZ = z.object({
   axis: z.enum(["left", "right"]),
   render: z.enum(["line", "bar", "area"]),
   hidden: z.boolean().describe("true if fetched only to build a derived ratio/spread and not drawn itself"),
+  invert: z.boolean().describe("true to plot on an inverted right axis, the sell-side convention when the driver moves opposite to the asset (e.g. real yields vs gold, USD vs EM)"),
 });
 const DerivedZ = z.object({
   label: z.string(),
@@ -65,7 +66,7 @@ type ChartOut = z.infer<typeof ChartZ>;
 
 const CRAFT = `How top sell-side desks (Goldman Sachs, J.P. Morgan, BofA, Evercore ISI) build exhibits:
 - Cross-market or cross-asset performance: rebase to 100 at a common start, convert to a common currency (USD) so the comparison is honest, and often add a relative-performance ratio (A/B) — a rising line means A is outperforming.
-- Relationship between a market and a macro driver: dual axis, the driver on the right axis labelled "(rhs)", same date range. Rates/spreads are never rebased.
+- Relationship between a market and a macro driver: dual axis, the driver on the right axis labelled "(rhs)", same date range; set invert=true on the driver when the relationship is inverse so the lines move together. Rates/spreads are never rebased.
 - Cycles and regimes: long range (10Y–20Y+) with NBER recession shading.
 - Dispersion or league tables (e.g. which markets/sectors won): "snapshot" horizontal bars of total_return, cagr, volatility or max_drawdown.
 - Drawdown views show pain and recovery; YoY suits macro data (CPI, payrolls, GDP).
@@ -105,23 +106,26 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
     const id = `s${i + 1}`;
     const [prefix, ...rest] = s.ref.split(":");
     const code = rest.join(":").trim();
+    if (code.toUpperCase() === "USREC") { out.recessions = true; continue; } // shading, not a line
     if (prefix === "search") {
       const hits = await searchSeries(code);
       const hit = hits.find((h) => h.source === "Yahoo" && /INDEX/.test(h.detail)) ?? hits.find((h) => h.source === "Yahoo" && /ETF/.test(h.detail)) ?? hits[0];
       if (!hit) { warnings.push(`No data found for "${code}".`); continue; }
       warnings.push(`"${code}" matched to ${hit.label} (${hit.code}).`);
-      series.push({ id, source: hit.source, code: hit.code, label: s.label || hit.label, axis: s.axis, render: s.render, hidden: s.hidden });
+      series.push({ id, source: hit.source, code: hit.code, label: s.label || hit.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert });
     } else if (prefix === "Custom") {
       if (!custom.some((d) => d.name === code)) { warnings.push(`Custom dataset "${code}" not found.`); continue; }
-      series.push({ id, source: "Custom", code, label: s.label, axis: s.axis, render: s.render, hidden: s.hidden });
+      series.push({ id, source: "Custom", code, label: s.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert });
     } else {
       const source = prefix === "FRED" ? "FRED" : "Yahoo";
-      series.push({ id, source, code, label: s.label || lookup(code)?.label || code, axis: s.axis, render: s.render, hidden: s.hidden });
+      series.push({ id, source, code, label: s.label || lookup(code)?.label || code, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert });
     }
   }
+  // Derived refs are indexes into the model's series list; ids are `s${index+1}`, so resolve by id.
+  const idAt = (k: number) => series.find((x) => x.id === `s${k + 1}`)?.id;
   const derived = out.derived
-    .filter((d) => series[d.a] && series[d.b] && d.a !== d.b)
-    .map((d, i) => ({ id: `d${i + 1}`, label: d.label, op: d.op, a: series[d.a].id, b: series[d.b].id, axis: d.axis }));
+    .filter((d) => idAt(d.a) && idAt(d.b) && d.a !== d.b)
+    .map((d, i) => ({ id: `d${i + 1}`, label: d.label, op: d.op, a: idAt(d.a)!, b: idAt(d.b)!, axis: d.axis }));
   return {
     config: {
       title: out.title, chartType: out.chartType, series, derived, range: out.range, start: /^\d{4}-\d{2}-\d{2}$/.test(out.start) ? out.start : undefined, transform: out.transform,
@@ -138,7 +142,7 @@ export function fromConfig(c: ChartConfig): ChartOut {
   return {
     title: c.title, chartType: c.chartType, range: c.range, start: c.start ?? "", transform: c.transform, currency: c.currency,
     snapshotMetric: c.snapshotMetric ?? "total_return", recessions: c.options.recessions,
-    series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden })),
+    series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden, invert: !!s.invert })),
     derived: c.derived.map((d) => ({ label: d.label, op: d.op, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
   };
 }
