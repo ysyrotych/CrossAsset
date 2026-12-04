@@ -218,14 +218,15 @@ function Carriage({ ink = C.navy, fill = C.tint, paper = "#fff", w = 220 }: { in
   return (
     <svg width={w} height={w * 120 / 220} viewBox="0 0 220 120" fill="none" stroke={ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
       {/* horse */}
-      <path d="M150 62 C150 52 160 48 172 48 L186 48 C190 40 194 32 200 28 L206 26 C210 26 213 30 212 34 L206 42 C204 48 200 56 196 62 C194 68 190 72 186 72 L185 104 L181 104 L179 76 L163 76 L159 104 L155 104 L154 74 C151 71 150 67 150 62 Z" fill={fill} />
-      <path d="M189 70 L192 104 M160 75 L164 104" strokeWidth={1.6} />
-      <path d="M203 27 l2 -6 l3 6" /><circle cx={205} cy={32} r={1.2} fill={ink} />
-      <path d="M150 58 C142 62 140 72 143 84" />
+      <path d="M122 62 L170 72" />
+      <path d="M149 64 C139 68 136 82 139 96" strokeWidth={3.2} />
+      <path d="M150 62 C162 59 174 61 184 57 C190 50 195 41 201 34 L202 27 L206 32 C211 36 215 45 218 51 C219 55 216 57 212 56 C207 54 204 52 202 51 C199 57 197 64 196 71 C195 77 193 81 192 85 L193 108 L188.5 108 L187.5 88 L186 108 L181.5 108 L181 88 C172 90 163 90 157 87 C158 92 159 97 157 101 L157 108 L152.5 108 L152.5 100 C153 96 152 92 150 89 C150 95 149 100 147 103 L147 108 L142.5 108 L142.5 102 C144 96 144 90 143 84 C141 76 143 66 150 62 Z" fill={fill} />
+      <path d="M186 58 C191 51 196 43 201 36" strokeWidth={3} />
+      <circle cx={207.5} cy={40} r={1.3} fill={ink} stroke="none" />
+      <path d="M181 88 L182 98 M187.5 88 L188 98" strokeWidth={1} strokeOpacity={0.5} />
       {/* carriage */}
       <path d="M40 40 C40 28 52 22 66 22 L104 22 C116 22 122 30 122 40 L122 72 L40 72 Z" fill={paper} />
       <path d="M58 34 L104 34 L104 56 L58 56 Z" fill={fill} /><path d="M30 22 L130 22" strokeWidth={3} />
-      <path d="M122 60 L152 62" />
       {[[62, 90, 22], [112, 96, 14]].map(([cx, cy, r]) => <g key={cx}><circle cx={cx} cy={cy} r={r} fill={paper} /><circle cx={cx} cy={cy} r={3} />{[0, 30, 60, 90, 120, 150].map((a) => <line key={a} x1={cx + (r - 1) * Math.cos(a * Math.PI / 180)} y1={cy + (r - 1) * Math.sin(a * Math.PI / 180)} x2={cx - (r - 1) * Math.cos(a * Math.PI / 180)} y2={cy - (r - 1) * Math.sin(a * Math.PI / 180)} strokeWidth={1.1} />)}</g>)}
       <path d="M6 112 L214 112" stroke={ink} strokeOpacity={0.35} strokeWidth={1.5} />
     </svg>
@@ -807,7 +808,7 @@ export function Cover({ p, brand, photo }: { p: Params; brand: Brand; emp: Empir
       </div>
       <div style={{ position: "absolute", left: 44, top: 58, width: 360 }}>
         <div style={{ fontSize: 10.5, letterSpacing: "0.22em", textTransform: "uppercase", color: amber, fontWeight: 700 }}>{p.kicker || "Portfolio analysis"}</div>
-        <div style={{ fontFamily: serif, fontSize: 40, lineHeight: 1.08, marginTop: 16, letterSpacing: "-0.01em", textWrap: "balance" }}>{p.title || "You own twenty stocks. You may be making one bet."}</div>
+        <div style={{ fontFamily: serif, fontSize: 36, lineHeight: 1.1, marginTop: 16, letterSpacing: "-0.01em", textWrap: "balance" }}>{(() => { const t = p.title || "A Beginner's Guide to Quantitative Portfolio Analysis (+ Free Analytics Tool)"; const m = t.match(/^(.*?)\s*(\([^)]*\))$/); return m ? <>{m[1]} <span style={{ whiteSpace: "nowrap" }}>{m[2]}</span></> : t; })()}</div>
         <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 16, color: "rgba(255,255,255,0.72)" }}>{p.subtitle || "What the horse taught investors in 1908."}</div>
       </div>
       <div style={{ position: "absolute", left: 44, bottom: 30, display: "flex", alignItems: "center", gap: 10 }}>
