@@ -302,7 +302,7 @@ function Wheel({ cx, cy, r, spin, fill = INK }: { cx: number; cy: number; r: num
 }
 function ToonCar({ sec, spin, sooty }: { sec: number; spin: number; sooty: number }) {
   // Hat: launched by the bang, spins once, lands slightly askew with a small bounce.
-  const hatT = clamp01((sec - 2.45) / 0.9), land = clamp01((sec - 3.35) / 0.35);
+  const hatT = clamp01((sec - 4.45) / 0.9), land = clamp01((sec - 5.35) / 0.35);
   const hatY = hatT < 1 ? -78 * Math.sin(Math.PI * hatT) : -6 * Math.sin(Math.PI * land) * (1 - land);
   const hatR = hatT > 0 && hatT < 1 ? 360 * ease(hatT) : hatT >= 1 ? -12 : 0;
   const body = sooty > 0 ? "#5b6472" : C.blue, scarf = Math.sin(sec * 9) * 3;
@@ -372,26 +372,27 @@ function Ticker({ x, name, px }: { x: number; name: string; px: number }) {
     </g>
   );
 }
-export const ANIM_SECONDS = 10;
+export const ANIM_SECONDS = 11;
 function Fig3Anim({ p, t = 1, ...f }: FigProps) {
   const Wd = W - 64, H = 300, G = 262, sec = t * ANIM_SECONDS;
   const notional = num(p, "notional", 10000);
   const span = (a: number, b: number) => clamp01((sec - a) / (b - a));
-  // 0–1.8 s car drives in, 1.8–2.4 coughs, 2.4 bang, 3.0–4.6 carriage trots in, 5.4 punchline, 7.0 horse turns and says "Nah." (held to the end)
-  const carX = -210 + 330 * easeOut(span(0, 1.8)), drive = sec < 1.7;
-  const cough = sec > 1.8 && sec < 2.4, bang = span(2.4, 3.1), sooty = sec > 2.6 ? 1 : 0;
+  // 0–2 s setup line, 2–3.8 car drives in, 3.8–4.4 coughs, 4.4 bang, 5.0–6.6 carriage trots in, 7.0 "Nah.", 8.2 "Both lose." (held to the end)
+  const intro = sec < 2.2 ? 1 - ease(span(1.8, 2.2)) : 0;
+  const carX = -210 + 330 * easeOut(span(2.0, 3.8)), drive = sec > 2.0 && sec < 3.7;
+  const cough = sec > 3.8 && sec < 4.4, bang = span(4.4, 5.1), sooty = sec > 4.6 ? 1 : 0;
   const shake = cough ? Math.sin(sec * 70) * 2.2 : bang > 0 && bang < 1 ? Math.sin(sec * 90) * 3 * (1 - bang) : 0;
   const carSpin = ((carX + 210) / 21) * (180 / Math.PI);
-  const cartIn = span(3.0, 4.6), cartX = 720 - 330 * ease(cartIn);
-  const amp = sec < 3.0 ? 0 : cartIn < 1 ? Math.min(1, (1 - cartIn) * 3) : 0;
-  const phase = sec * 11, wheel = 330 * ease(cartIn);
+  const cartIn = span(5.0, 6.6), cartX = 790 - 400 * ease(cartIn);
+  const amp = sec < 5.0 ? 0 : cartIn < 1 ? Math.min(1, (1 - cartIn) * 3) : 0;
+  const phase = sec * 11, wheel = 400 * ease(cartIn);
   const look = ease(span(6.9, 7.2)), laugh = sec > 7.2 && sec < 8.6 ? Math.min(1, span(7.2, 7.35) * (1 - span(8.45, 8.6))) : 0;
   const bubble = span(7.25, 7.45), bubbleOut = 0, bubbleS = bubble < 1 ? 0.6 + 0.5 * Math.sin(bubble * Math.PI * 0.75) : 1;
-  const carPx = 100 - 38 * ease(span(2.5, 3.2)), cartPx = 100 + 38 * ease(span(4.8, 5.6));
+  const carPx = 100 - 38 * ease(span(4.5, 5.2)), cartPx = 100 + 38 * ease(span(6.6, 7.4));
   const pnl = notional * (carPx / 100 - 1) - notional * (cartPx / 100 - 1);
-  const fin = ease(span(5.5, 6.0));
-  const puffs = cough || (sec > 2.6 && sec < 7) ? [0, 1, 2].map((i) => { const a = ((sec * 0.9 + i / 3) % 1); return <circle key={i} cx={carX + 2 - a * 26} cy={G - 34 - a * 26} r={4 + a * 9} fill="#9aa3ae" fillOpacity={0.5 * (1 - a)} />; }) : null;
-  const steam = sec > 2.9 ? [0, 1].map((i) => { const a = ((sec * 0.7 + i / 2) % 1); return <path key={i} d={`M${carX + 150 + Math.sin(a * 9) * 4} ${G - 52 - a * 34} q 4 -6 0 -12`} stroke="#c4cbd4" strokeWidth={3} fill="none" strokeOpacity={1 - a} />; }) : null;
+  const fin = ease(span(8.2, 8.7));
+  const puffs = cough || (sec > 4.6 && sec < 9) ? [0, 1, 2].map((i) => { const a = ((sec * 0.9 + i / 3) % 1); return <circle key={i} cx={carX + 2 - a * 26} cy={G - 34 - a * 26} r={4 + a * 9} fill="#9aa3ae" fillOpacity={0.5 * (1 - a)} />; }) : null;
+  const steam = sec > 4.9 ? [0, 1].map((i) => { const a = ((sec * 0.7 + i / 2) % 1); return <path key={i} d={`M${carX + 150 + Math.sin(a * 9) * 4} ${G - 52 - a * 34} q 4 -6 0 -12`} stroke="#c4cbd4" strokeWidth={3} fill="none" strokeOpacity={1 - a} />; }) : null;
   return (
     <Frame {...f}>
       <svg width={Wd} height={H} style={{ display: "block", fontFamily: SELL, overflow: "hidden" }}>
@@ -417,9 +418,14 @@ function Fig3Anim({ p, t = 1, ...f }: FigProps) {
         </g>}
         <Ticker x={12} name={p.carName || "Motor Car Co."} px={carPx} />
         <Ticker x={Wd - 180} name={p.carriageName || "Carriage Works Ltd."} px={cartPx} />
+        {intro > 0 && <g opacity={intro} transform={`translate(${Wd / 2} ${150 - (1 - intro) * 10})`}>
+          <rect x={-170} y={-30} width={340} height={60} rx={4} fill="#fff" stroke={INK} strokeWidth={1.5} />
+          <text x={0} y={-5} textAnchor="middle" fontSize={17} fontWeight={700} fill={INK}>Long the car. Short the horse.</text>
+          <text x={0} y={16} textAnchor="middle" fontSize={12} fill={INK}>1908: two positions, {usd(notional)} each side</text>
+        </g>}
         {fin > 0 && <g opacity={fin} transform={`translate(${Wd / 2} ${90 + (1 - fin) * 10})`}>
-          <rect x={-176} y={-24} width={352} height={48} rx={4} fill="#fff" stroke={INK} strokeWidth={1.5} />
-          <text x={0} y={-3} textAnchor="middle" fontSize={15} fontWeight={700} fill={INK}>Long the car, short the horse. Both lose.</text>
+          <rect x={-150} y={-24} width={300} height={48} rx={4} fill="#fff" stroke={INK} strokeWidth={1.5} />
+          <text x={0} y={-3} textAnchor="middle" fontSize={15} fontWeight={700} fill={INK}>Both lose.</text>
           <text x={0} y={15} textAnchor="middle" fontSize={11.5} fill={INK} style={{ fontVariantNumeric: "tabular-nums" }}>Combined P&amp;L on {usd(notional)} each side: {pnl < 0 ? "−" : "+"}${Math.abs(Math.round(pnl)).toLocaleString("en-US")}</text>
         </g>}
       </svg>
