@@ -137,14 +137,14 @@ export default function AnalysisBody({ a, st, height, options }: { a: AnalysisRe
           {a.series.map((s, i) => (
             <Bar key={s.name} dataKey={`s${i}`} name={s.name} fill={color(i)} isAnimationActive={false} maxBarSize={56}>
               {s.lo && s.hi && <ErrorBar dataKey={`e${i}`} width={7} strokeWidth={1.3} stroke={st.text} direction="y" />}
-              <LabelList dataKey={`s${i}`} content={(p) => {
+              {a.series.length <= 2 && <LabelList dataKey={`s${i}`} content={(p) => {
                 const { x, y, width, height: h, value, index } = p as { x?: number; y?: number; width?: number; height?: number; value?: number; index?: number };
                 if (x == null || y == null || value == null) return null;
                 const neg = Number(value) < 0;
                 const hasCi = s.lo && s.hi && s.hi[index ?? 0] != null;
                 return <text x={Number(x) + Number(width ?? 0) / 2 + (hasCi ? 12 : 0)} y={neg ? Math.max(Number(y), Number(y) + Number(h ?? 0)) + 13 : Math.min(Number(y), Number(y) + Number(h ?? 0)) - 5} textAnchor={hasCi ? "start" : "middle"}
                   fontSize={10.5} fontWeight={700} fill={st.text} fontFamily={st.font}>{fmt(Number(value), a.unit)}</text>;
-              }} />
+              }} />}
             </Bar>
           ))}
         </ComposedChart>
