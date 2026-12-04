@@ -67,9 +67,7 @@ const ChartZ = z.object({
   bands: z.boolean().describe("Draw historical average and ±1σ/±2σ lines (valuation-style 'is this extreme?' charts)"),
   events: z.array(z.object({ date: z.string().describe("YYYY-MM-DD"), label: z.string().describe("≤ 3 words, e.g. 'Sep 2024'") })).describe("analog only: 3–8 event dates from the EVENT LIBRARY or well-known dates; [] otherwise"),
   eventWindow: z.number().int().describe("analog only: months after each event to show (3–36); 0 otherwise"),
-  axis: z.object({
-    min: z.number().nullable(), max: z.number().nullable(), rightMin: z.number().nullable(), rightMax: z.number().nullable(),
-  }).describe("Value-axis limits in the units shown on the axis (percent as plain numbers: −30 means −30%). For rankings (snapshot) min/max set the bar axis. null = automatic. Set only when the analyst asks to extend, fix, zoom or start the scale somewhere; otherwise keep the current values."),
+  axis: z.string().describe('Value-axis limits in the axis units (percent as plain numbers: -30 means −30%): "min,max" for the left/bar axis, optionally "; min,max" for the right axis; "auto" for either bound, e.g. "-30,auto" or "auto,auto; 0,6". Use "auto,auto" unless the analyst asks to extend, fix, zoom or start the scale somewhere; otherwise keep the current value.'),
 });
 type ChartOut = z.infer<typeof ChartZ>;
 
@@ -182,7 +180,7 @@ export function fromConfig(c: ChartConfig): ChartOut {
     series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden, invert: !!s.invert, shift: s.shift ?? 0 })),
     derived: c.derived.map((d) => ({ label: d.label, op: d.op, window: d.window ?? 0, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
     bands: !!c.options.bands, events: c.events ?? [], eventWindow: c.eventWindow ?? 0,
-    axis: { min: c.options.axisMin ?? null, max: c.options.axisMax ?? null, rightMin: c.options.axisMinR ?? null, rightMax: c.options.axisMaxR ?? null },
+    axis: `${c.options.axisMin ?? "auto"},${c.options.axisMax ?? "auto"}; ${c.options.axisMinR ?? "auto"},${c.options.axisMaxR ?? "auto"}`,
   };
 }
 
@@ -229,7 +227,7 @@ Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses
 
 const RefineZ = z.object({
   intent: z.enum(["edit", "answer", "both", "compute"]).describe("edit = change the chart; answer = a question about the chart/data, leave the chart unchanged; both = answer and also change it; compute = run the quant engine and replace the exhibit with the computed result"),
-  compute: ComputeZ.describe("For intent=compute: the computation. Otherwise needed=false and empty fields."),
+  compute: ComputeZ.pick({ task: true, refs: true, start: true }).describe("For intent=compute: the computation. Otherwise empty task, [] refs, empty start."),
   reply: z.string().describe("≤ 25 words. For edits, say what changed concretely (e.g. 'Added Nikkei 225 in USD; window now starts Jan 2020.'). For answers, a one-line lead-in."),
   answer: z.string().describe("For answer/both: 2–4 sentences an analyst can paste, using only numbers from FACTS and citing them inline like [F3]. Say plainly when the data shown cannot answer it and suggest the chart that would. Empty string for pure edits."),
   chart: ChartZ.describe("The full chart spec after the edit. For intent=answer return the CURRENT CHART unchanged."),
@@ -248,6 +246,13 @@ export interface RefineContext {
   commentary: Commentary | null;
   history: ChatTurn[];
   current: BuiltChart;     // rebuilt server-side from the config, so facts are authoritative
+}
+
+function parseAxis(s: string) {
+  const num = (x?: string) => { const v = parseFloat((x ?? "").replace(/[%−]/g, (m) => (m === "−" ? "-" : ""))); return isFinite(v) ? v : null; };
+  const [l = "", r = ""] = (s || "").split(";");
+  const [lo, hi] = l.split(","), [rlo, rhi] = r.split(",");
+  return { min: num(lo), max: num(hi), rightMin: num(rlo), rightMax: num(rhi) };
 }
 
 export async function refine(config: ChartConfig, message: string, custom: CustomDataset[], ctx: RefineContext) {
@@ -294,7 +299,7 @@ ${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Cu
   if (intent === "edit" || intent === "both") {
     const r = await toConfig(data.chart, custom);
     next = r.config; warnings = r.warnings;
-    const ax = data.chart.axis;
+    const ax = parseAxis(data.chart.axis);
     next.options = { ...config.options, recessions: data.chart.recessions, bands: data.chart.bands,
       endLabels: next.chartType === "analog" || next.chartType === "seasonal" ? false : config.options.endLabels,
       axisMin: ax?.min ?? null, axisMax: ax?.max ?? null, axisMinR: ax?.rightMin ?? null, axisMaxR: ax?.rightMax ?? null };
