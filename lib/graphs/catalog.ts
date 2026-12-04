@@ -156,8 +156,11 @@ export function retrieve(query: string, limit = 40, strict = false): CatalogEntr
   const scored = CATALOG.map((e) => {
     const hay = `${e.code} ${e.label} ${e.region} ${e.cls} ${e.kw}`.toLowerCase();
     let s = 0;
+    const words = hay.split(/[\s,/()·|]+/);
     for (const t of tokens) {
-      if (hay.includes(t)) s += t.length > 3 ? 3 : 1;
+      // strict (search box): short tokens must be whole words, longer ones word prefixes — "meta" must not hit "metals"
+      const hit = strict ? (t.length <= 4 ? words.includes(t) : words.some((w) => w.startsWith(t))) : hay.includes(t);
+      if (hit) s += t.length > 3 ? 3 : 1;
       if (e.code.toLowerCase().replace("^", "") === t.replace("^", "")) s += 6;
     }
     if (!strict && CORE.includes(e.code)) s += 0.5;

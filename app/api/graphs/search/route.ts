@@ -10,5 +10,8 @@ export async function GET(req: NextRequest) {
   const local = retrieve(q, 8, true).map((e) => ({ source: e.source, code: e.code, label: e.label, detail: `${e.region} · ${e.unit}${e.ccy ? ` · ${e.ccy}` : ""} · verified` }));
   const live = await searchSeries(q).catch(() => []);
   const seen = new Set(local.map((r) => `${r.source}:${r.code}`));
-  return NextResponse.json({ results: [...local, ...live.filter((r) => !seen.has(`${r.source}:${r.code}`))].slice(0, 14) });
+  const rest = live.filter((r) => !seen.has(`${r.source}:${r.code}`));
+  // An exact ticker or name hit from the live search beats loose catalog matches.
+  const exact = rest.filter((r) => r.code.toUpperCase() === q.toUpperCase() || r.label.toLowerCase().startsWith(q.toLowerCase()));
+  return NextResponse.json({ results: [...exact, ...local, ...rest.filter((r) => !exact.includes(r))].slice(0, 14) });
 }
