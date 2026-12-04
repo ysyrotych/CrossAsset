@@ -129,7 +129,7 @@ function hubLayout(spec: FlowSpec, core: FlowNode): Layout {
   for (const n of centre.filter((m) => pull(m) === 0)) (above.length <= below.length ? above : below).push(n);
   const centreOrder = [...above, core, ...below];
 
-  const GAP_X = 150, GAP_Y = 86, STACK = 22, CSTACK = 58, ROWGAP = 40;
+  const GAP_X = 150, GAP_Y = 86, STACK = 22, CSTACK = 78, ROWGAP = 40;
   const colW = W + LANE_PAD * 2;
   const linked = (a: FlowNode, b: FlowNode) => spec.edges.some((e) => (e.from === a.id && e.to === b.id) || (e.from === b.id && e.to === a.id));
   const gapAfter = (ns: FlowNode[], i: number, gap: number) => (i < ns.length - 1 && linked(ns[i], ns[i + 1]) ? CSTACK : gap);
@@ -142,7 +142,9 @@ function hubLayout(spec: FlowSpec, core: FlowNode): Layout {
   const hasL = lanesIn("left").length > 0, hasR = lanesIn("right").length > 0;
   const cols: Region[] = [...(hasL ? ["left" as Region] : []), "center", ...(hasR ? ["right" as Region] : [])];
   const midW = cols.length * colW + (cols.length - 1) * GAP_X;
-  const rowW = (reg: Region) => lanesIn(reg).reduce((s, l) => s + LANE_PAD * 2 + nodesIn(l).length * (W + ROWGAP) - ROWGAP, 0) + Math.max(0, lanesIn(reg).length - 1) * 24;
+  const rowGapAfter = (ns: FlowNode[], i: number) => (i < ns.length - 1 && linked(ns[i], ns[i + 1]) ? 120 : ROWGAP);
+  const rowSpan = (ns: FlowNode[]) => ns.reduce((s, _n, i) => s + W + (i < ns.length - 1 ? rowGapAfter(ns, i) : 0), 0);
+  const rowW = (reg: Region) => lanesIn(reg).reduce((s, l) => s + LANE_PAD * 2 + rowSpan(nodesIn(l)), 0) + Math.max(0, lanesIn(reg).length - 1) * 24;
   const width = Math.max(midW, rowW("top"), rowW("bottom"));
   const rowH = (reg: Region) => (lanesIn(reg).length ? LANE_LABEL + LANE_PAD + Math.max(...lanesIn(reg).flatMap((l) => nodesIn(l).map(hOf))) : 0);
   const topH = rowH("top"), botH = rowH("bottom");
@@ -184,9 +186,10 @@ function hubLayout(spec: FlowSpec, core: FlowNode): Layout {
     const ls = [...lanesIn(reg)].sort((a, b) => nodesIn(a).reduce((s, n) => s + meanX(n), 0) / nodesIn(a).length - nodesIn(b).reduce((s, n) => s + meanX(n), 0) / nodesIn(b).length);
     for (const l of ls) {
       const ns = nodesIn(l).sort((a, b) => meanX(a) - meanX(b));
-      const lw = LANE_PAD * 2 + ns.length * (W + ROWGAP) - ROWGAP;
+      const lw = LANE_PAD * 2 + rowSpan(ns);
       lanes.push({ name: l, x, y, w: lw, h: rh });
-      ns.forEach((n, i) => put(n, x + LANE_PAD + i * (W + ROWGAP), y + LANE_LABEL, reg === "top" ? -1 : 3));
+      let xx = x + LANE_PAD;
+      ns.forEach((n, i) => { put(n, xx, y + LANE_LABEL, reg === "top" ? -1 : 3); xx += W + rowGapAfter(ns, i); });
       x += lw + 24;
     }
   }
@@ -239,7 +242,7 @@ type Side = "l" | "r" | "t" | "b";
 interface Rect { x: number; y: number; w: number; h: number }
 export interface Routed { d: string; pts: P[]; label?: { x: number; y: number; w: number } }
 
-interface Plan { kind: "hvh" | "vhv" | "hv" | "vh" | "vside" | "sidev"; s0: Side; s1: Side; off: number }
+interface Plan { kind: "hvh" | "vhv" | "hv" | "vh" | "vside" | "sidev" | "loop"; s0: Side; s1: Side; off: number }
 
 const anchor = (n: Placed, s: Side, f = 0.5): P =>
   s === "l" ? [n.x, n.y + n.h * f] : s === "r" ? [n.x + n.w, n.y + n.h * f] : s === "t" ? [n.x + n.w * f, n.y] : [n.x + n.w * f, n.y + n.h];
@@ -257,6 +260,10 @@ function pointsFor(a: Placed, b: Placed, p: Plan, fa = 0.5, fb = 0.5): P[] {
     return [p0, [p0[0], my], [p3[0], my], p3];
   }
   if (p.kind === "hv") return [p0, [p3[0], p0[1]], p3];
+  if (p.kind === "loop") { // over (t) or under (b) both boxes
+    const y = p.s0 === "b" ? Math.max(a.y + a.h, b.y + b.h) + 22 + p.off : Math.min(a.y, b.y) - 22 - p.off;
+    return [p0, [p0[0], y], [p3[0], y], p3];
+  }
   if (p.kind === "vside") { // leave a vertically, run down a side channel, enter b from the side
     const my = p0[1] + (p.s0 === "b" ? 24 : -24), cx = p.s1 === "l" ? b.x - 26 - p.off : b.x + b.w + 26 + p.off;
     return [p0, [p0[0], my], [cx, my], [cx, p3[1]], p3];
@@ -280,6 +287,7 @@ function plansFor(a: Placed, b: Placed): Plan[] {
     out.push({ kind: "hv", s0: right ? "r" : "l", s1: down ? "t" : "b", off: 0 });
     out.push({ kind: "vh", s0: down ? "b" : "t", s1: right ? "l" : "r", off: 0 });
   }
+  if (!vSep) for (const off of [0, 14, 28]) for (const s of ["b", "t"] as Side[]) out.push({ kind: "loop", s0: s, s1: s, off });
   if (vSep) for (const off of [0, 14, 28]) for (const s1 of ["l", "r"] as Side[]) {
     out.push({ kind: "vside", s0: down ? "b" : "t", s1, off });
     out.push({ kind: "sidev", s0: s1, s1: down ? "t" : "b", off });
