@@ -38,7 +38,7 @@ function Frame({ spec, branding, t, exhibitNo, children }: { spec: FlowSpec; bra
   return (
     <div style={{ background: "#fff", fontFamily: t.font, color: t.text, padding: "22px 26px 16px", borderTop: t.topRule ? `${t.topRule}px solid ${t.accent}` : undefined }}>
       <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3, letterSpacing: "-0.005em" }}>
-        <span style={{ color: t.accent }}>{t.label} {exhibitNo}: </span>{spec.title}
+        {exhibitNo > 0 && <span style={{ color: t.accent }}>{t.label} {exhibitNo}: </span>}{spec.title}
       </div>
       {spec.subtitle && <div style={{ fontSize: 12, color: t.muted, marginTop: 3 }}>{spec.subtitle}</div>}
       <div style={{ marginTop: 16 }}>{children}</div>

@@ -228,7 +228,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   return (
     <div ref={ref} style={{ background: "#fff", fontFamily: st.font, color: st.text, padding: "22px 24px 16px", borderTop: st.topRule ? `${st.topRule}px solid ${st.accent}` : undefined }}>
       <div style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3, letterSpacing: "-0.005em" }}>
-        <span style={{ color: st.accent }}>{st.label} {exhibitNo}: </span>{headline}
+        {exhibitNo > 0 && <span style={{ color: st.accent }}>{st.label} {exhibitNo}: </span>}{headline}
       </div>
       <div style={{ fontSize: 12, color: st.muted, marginTop: 3, marginBottom: 12 }}>{scatterNote || built.subtitle}</div>
       {cfg.options.legend === "top" && legend}

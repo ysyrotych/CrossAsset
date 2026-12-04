@@ -230,6 +230,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   const [headline, setHeadline] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
   const [exhibitNo, setExhibitNo] = useState(1);
+  const [showNo, setShowNo] = useState(true);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const [chat, setChat] = useState<ChatMsg[]>([]);
@@ -446,7 +447,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
             <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
               <div className="min-w-0 space-y-4">
                 <div className={`${card} overflow-hidden`}>
-                  <InstitutionalChart ref={exhibitRef} built={built} headline={headline} styleId={styleId} exhibitNo={exhibitNo} branding={branding}
+                  <InstitutionalChart ref={exhibitRef} built={built} headline={headline} styleId={styleId} exhibitNo={showNo ? exhibitNo : 0} branding={branding}
                     takeaways={withTakeaways ? commentary?.bullets.map((b) => b.text) : undefined} />
                 </div>
 
@@ -456,8 +457,8 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                     <input autoFocus value={headline} onChange={(e) => setHeadline(e.target.value)} onBlur={() => setEditingTitle(false)}
                       onKeyDown={(e) => e.key === "Enter" && setEditingTitle(false)} className="h-8 flex-1 rounded-lg border border-[#2f6fde] px-2 text-[13px] outline-none" />
                   ) : <button onClick={() => setEditingTitle(true)} className={btnGhost}>✎ Edit headline</button>}
-                  <span className="text-[#6b7280]">{st.label} #</span>
-                  <input type="number" min={1} value={exhibitNo} onChange={(e) => setExhibitNo(Math.max(1, +e.target.value || 1))} className="h-8 w-14 rounded-lg border border-[#e5e7eb] px-2" />
+                  <Toggle on={showNo} onChange={setShowNo}>{st.label} number</Toggle>
+                  {showNo && <input type="number" min={1} value={exhibitNo} onChange={(e) => setExhibitNo(Math.max(1, +e.target.value || 1))} className="h-8 w-14 rounded-lg border border-[#e5e7eb] px-2" />}
                   <Toggle on={withTakeaways} onChange={setWithTakeaways}>Takeaways in exhibit</Toggle>
                 </div>
 
@@ -742,6 +743,7 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
   const [flowStyle, setFlowStyle] = useState<HouseStyle>("crossasset");
   const [labelMode, setLabelMode] = useState<FlowLabelMode>("numbered");
   const [flowNo, setFlowNo] = useState(1);
+  const [flowShowNo, setFlowShowNo] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
   const k = FLOW_KINDS.find((x) => x.id === kind)!;
 
@@ -801,11 +803,10 @@ function FlowsTab({ branding, addUsage }: { branding: Branding; addUsage: (u: Us
                 {(Object.keys(STYLES) as HouseStyle[]).map((id) => <option key={id} value={id}>{STYLES[id].name}</option>)}
               </select>
               <Seg size="xs" value={labelMode} options={[{ id: "numbered", label: "Numbered key" }, { id: "inline", label: "Inline labels" }]} onChange={setLabelMode} />
-              <label className="flex items-center gap-1.5 text-[12px] text-[#4b5563]">{STYLES[flowStyle].label} #
-                <input type="number" min={1} value={flowNo} onChange={(e) => setFlowNo(Math.max(1, +e.target.value || 1))} className="h-7 w-14 rounded-md border border-[#e5e7eb] px-2 text-[12.5px]" />
-              </label>
+              <Toggle on={flowShowNo} onChange={setFlowShowNo}>{STYLES[flowStyle].label} number</Toggle>
+              {flowShowNo && <input type="number" min={1} value={flowNo} onChange={(e) => setFlowNo(Math.max(1, +e.target.value || 1))} className="h-7 w-14 rounded-md border border-[#e5e7eb] px-2 text-[12.5px]" />}
             </div>
-            <div className={`${card} overflow-hidden`}><FlowDiagram ref={ref} spec={spec} branding={branding} styleId={flowStyle} labels={labelMode} exhibitNo={flowNo} /></div>
+            <div className={`${card} overflow-hidden`}><FlowDiagram ref={ref} spec={spec} branding={branding} styleId={flowStyle} labels={labelMode} exhibitNo={flowShowNo ? flowNo : 0} /></div>
             <div className={`${card} flex flex-wrap items-center gap-2 px-4 py-3`}>
               <span className={`${label} mr-1`}>Export</span>
               <button className={btnGhost} onClick={() => ref.current && exportPNG(ref.current, spec.title)}>PNG (3×)</button>
