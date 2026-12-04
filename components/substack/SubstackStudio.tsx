@@ -113,7 +113,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
   const o = over[sel] ?? {};
   const paramsOf = (d: FigDef): Params => {
     const base: Params = { ...(d.params ?? {}) };
-    if (d.render === "f1" || d.render === "f5" || d.render === "f11") { base.tech = cfg.tech.join(", "); base.cross = cfg.cross.join(", "); }
+    if (d.render === "f1" || d.render === "f5" || d.render === "f11" || d.render === "cover") { base.tech = cfg.tech.join(", "); base.cross = cfg.cross.join(", "); }
     if (d.render === "f8") { base.stock = cfg.betaStock; base.bench = cfg.bench; }
     if (d.render === "f16") { base.bench = cfg.bench; base.bond = cfg.bond; }
     if (d.render === "f17") base.bench = cfg.bench;
