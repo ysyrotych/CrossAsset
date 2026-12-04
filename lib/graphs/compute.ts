@@ -117,14 +117,17 @@ Keep lines ≤ 600 points (downsample long daily series to weekly for display; c
         if (b.type === "bash_code_execution_tool_result" && b.content.type === "bash_code_execution_result") stdout += `\n${b.content.stdout}`;
         if (b.type === "code_execution_tool_result" && "stdout" in b.content) stdout += `\n${(b.content as { stdout: string }).stdout}`;
       }
-      if (res.stop_reason !== "pause_turn") break;
+      const found = stdout.includes("RESULT_JSON=");
+      if (res.stop_reason !== "pause_turn" && (found || turn >= 3)) break;
       messages.push({ role: "assistant", content: res.content });
+      // The model sometimes writes the result in prose instead of printing it — numbers must come from stdout, so ask it to print.
+      if (res.stop_reason !== "pause_turn") messages.push({ role: "user", content: "RESULT_JSON was not found in the program's stdout. Run code now that prints the single line RESULT_JSON=<json> with print() (compact JSON, no other output). Do not type the numbers yourself." });
     }
   } finally {
     ai().files.delete(file.id).catch(() => {});
   }
   const usage: Usage = { model: WRITER_MODEL, input: inTok, output: outTok, usd: (inTok * PRICE_IN + outTok * PRICE_OUT) / 1e6 };
-  const line = stdout.split("\n").filter((l) => l.startsWith("RESULT_JSON=")).at(-1);
+  const line = stdout.split("\n").map((l) => l.slice(Math.max(0, l.indexOf("RESULT_JSON=")))).filter((l) => l.startsWith("RESULT_JSON=")).at(-1)?.trim();
   if (!line) {
     const said = res?.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").slice(0, 300);
     throw new Error(`The analysis did not produce a result.${said ? ` ${said}` : ""}`);

@@ -200,7 +200,7 @@ export async function analyse(built: BuiltChart, idea: string) {
   const inv = new Set(built.config.series.filter((d) => d.invert).map((d) => d.id));
   const series = built.series.filter((s) => s.points.length).map((s) => `${s.label} [${s.unit}${s.currency ? `, ${s.currency}` : ""}${s.derived ? ", derived" : ""}${inv.has(s.id) ? ", drawn on an inverted axis for display only — the values and facts are the actual series, never call the series itself 'inverted'" : ""}]`).join("; ");
   const system = `You are a senior sell-side strategist writing the headline and commentary under one exhibit.
-Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses; never invent a number, date or cause you cannot support from the facts (you may name well-known events, e.g. "the 2022 rate shock", only as context for a dated move in the facts). 2–3 bullets. Annotations: at most 2, only for meaningful turning points that appear in the facts (a peak, trough or regime break inside the window) — never the start or end of the chart. Tone: confident, specific, no hedging filler.`;
+Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses; never invent a number, date or cause you cannot support from the facts. Copy every number exactly as written in a fact — never compute new ones yourself (no differences, gaps, ratios or sums); to contrast two values, quote both (you may name well-known events, e.g. "the 2022 rate shock", only as context for a dated move in the facts). 2–3 bullets. Annotations: at most 2, only for meaningful turning points that appear in the facts (a peak, trough or regime break inside the window) — never the start or end of the chart. Tone: confident, specific, no hedging filler.`;
   const user = `ANALYST'S IDEA: ${idea}\nCHART: ${built.config.chartType}; ${built.subtitle}\nSERIES: ${series}\nFACTS:\n${built.facts.map((f) => `${f.id}: ${f.text}`).join("\n")}`;
   const { data, usage } = await structured(WRITER_MODEL, system, user, CommentaryZ, "medium", 4000);
 
@@ -216,7 +216,7 @@ Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses
   }).slice(0, 2);
   const commentary: Commentary = {
     headline: data.headline,
-    bullets: data.bullets.map((b) => ({ text: b.text, facts: b.facts.filter((f) => ids.has(f)) })).filter((b) => b.facts.length).slice(0, 3),
+    bullets: verifiedOnly(data.bullets.map((b) => ({ text: b.text, facts: b.facts.filter((f) => ids.has(f)) })).filter((b) => b.facts.length), built.facts.map((f) => f.text).join(" ")).slice(0, 3),
     followUps: data.followUps.slice(0, 3),
     model: WRITER_MODEL,
   };
@@ -253,6 +253,19 @@ function parseAxis(s: string) {
   const [l = "", r = ""] = (s || "").split(";");
   const [lo, hi] = l.split(","), [rlo, rhi] = r.split(",");
   return { min: num(lo), max: num(hi), rightMin: num(rlo), rightMax: num(rhi) };
+}
+
+// Every number in commentary must appear in a computed fact. Bullets that state an unbacked number are dropped
+// (as long as at least one verified bullet remains), so nothing on the exhibit is unverifiable.
+const NUM = /[−-]?\d+(?:\.\d+)?/g;
+function verifiedOnly<T extends { text: string }>(bullets: T[], factText: string): T[] {
+  const have = new Set((factText.replace(/,(?=\d{3})/g, "").match(NUM) ?? []).flatMap((n) => { const v = Math.abs(+n.replace("−", "-")); return [String(v), v.toFixed(1), v.toFixed(0), v.toFixed(2)]; }));
+  const ok = (t: string) => (t.replace(/,(?=\d{3})/g, "").replace(/\b(S&P|FTSE|Nasdaq|Russell|STOXX|Nikkei|DAX|CAC|MSCI)\s*\d+/gi, "").match(NUM) ?? []).every((n) => {
+    const v = Math.abs(+n.replace("−", "-"));
+    return (Number.isInteger(v) && (v <= 12 || (v >= 1900 && v <= 2100))) || have.has(String(v)) || have.has(v.toFixed(1)) || have.has(v.toFixed(2));
+  });
+  const good = bullets.filter((b) => ok(b.text));
+  return good.length ? good : bullets;
 }
 
 export async function refine(config: ChartConfig, message: string, custom: CustomDataset[], ctx: RefineContext) {

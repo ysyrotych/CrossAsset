@@ -83,8 +83,10 @@ async function yahoo(code: string, start: number, intervalOverride?: string): Pr
     if (!res?.timestamp) throw new Error(`Yahoo ${code}: ${j.chart.error?.description ?? "no data"}`);
     const closes = res.indicators.adjclose?.[0]?.adjclose ?? res.indicators.quote[0]?.close ?? [];
     // Bars are stamped at exchange-local midnight/open; shift by the exchange offset before taking the date,
-    // otherwise European weekly bars land on the previous Sunday (UTC) and misalign by a week.
-    const off = res.meta.gmtoffset ?? 0;
+    // otherwise European weekly bars land on the previous Sunday (UTC) and misalign by a week. meta.gmtoffset is
+    // TODAY's offset, so in the other DST season a midnight stamp would fall an hour short into the previous day
+    // (gold/futures closes were filed one day early) — a 3h margin absorbs DST without crossing into the next day.
+    const off = (res.meta.gmtoffset ?? 0) + 3 * 3600;
     const byDay = new Map<number, number>();
     res.timestamp.forEach((ts, i) => {
       const v = closes[i];
@@ -138,6 +140,9 @@ export async function searchSeries(q: string): Promise<SearchHit[]> {
         if (x.quoteType === "FUTURE" && /^(M|MICRO)/i.test(x.symbol) && /micro/i.test(name)) s -= 15;
         if (/[.\-]/.test(x.symbol) && x.quoteType === "EQUITY") s -= 12;      // foreign line of a US name
         if (/nasdaq|nyse/i.test(x.exchDisp ?? "")) s += 6;
+        // "Goldman Sachs" → the Group, not Goldman Sachs BDC / a trust / preferred line.
+        if (/\b(BDC|trust|fund|notes?|preferred|depositary|warrants?|income|ETN|acquisition|units?)\b/i.test(name) && !/\b(BDC|trust|fund|notes?|preferred|income|ETN)\b/i.test(q)) s -= 10;
+        if (/^[a-z]{2,5}$/.test(q.trim()) && x.symbol === q.trim().toUpperCase()) s += 30;   // lowercase ticker ("hyg")
         if (clean && name.toLowerCase().includes(clean.toLowerCase())) s += 8;
         return s;
       };

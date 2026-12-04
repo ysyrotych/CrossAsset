@@ -147,7 +147,7 @@ export const lookup = (code: string) => BY_CODE.get(code.toUpperCase());
 
 const CORE = ["^GSPC", "^STOXX", "^NDX", "DGS10", "DGS2", "T10Y2Y", "DFF", "CPIAUCSL", "UNRATE", "DX-Y.NYB", "CL=F", "GC=F", "^VIX", "BAMLH0A0HYM2", "EURUSD=X"];
 
-const STOP = new Set("the a an of and or vs versus to in on for with between show me chart how what is are do does compare comparison over since last years year relative performance against".split(" "));
+const STOP = new Set("the a an of and or vs versus to in on for with between show me chart how what is are do does compare comparison over since last years year relative performance against price prices chart level".split(" "));
 
 // Cheap keyword retrieval — runs in code so the planner only sees ~40 relevant rows.
 export function retrieve(query: string, limit = 40, strict = false): CatalogEntry[] {
