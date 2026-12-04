@@ -47,7 +47,7 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   const unitOf = (axis: "left" | "right") => [...new Set(visible.filter((s) => s.axis === axis).map((s) => s.unit))].join(" / ");
   const leftUnit = unitOf("left"), rightUnit = unitOf("right");
   const axisTick = { fontSize: 11, fill: st.axis, fontFamily: st.font };
-  const legendLabel = (s: ResolvedSeries) => `${s.label.replace(/\s*\((rhs|inverted)[^)]*\)/gi, "")}${hasLeft && s.axis === "right" ? (invertedRight ? " (rhs, inverted)" : " (rhs)") : ""}`;
+  const legendLabel = (s: ResolvedSeries) => `${s.label.replace(/\s*\((rhs|inverted)[^)]*\)/gi, "").replace(/,?\s*inverted\b/gi, "").trim()}${hasLeft && s.axis === "right" ? (invertedRight ? " (rhs, inverted)" : " (rhs)") : ""}`;
   const logOk = cfg.options.logScale && visible.every((s) => s.points.every((p) => p.v > 0));
 
   const endLabel = (s: ResolvedSeries) => function EndLabel(props: { x?: number | string; y?: number | string; index?: number; value?: unknown }) {

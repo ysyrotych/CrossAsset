@@ -156,11 +156,12 @@ const CommentaryZ = z.object({
     facts: z.array(z.string()).describe("IDs of the facts this sentence relies on, e.g. ['F1','F3']"),
   })),
   annotations: z.array(z.object({ date: z.string().describe("YYYY-MM-DD, must be inside the chart window"), label: z.string().describe("≤ 4 words") })),
-  followUps: z.array(z.string()).describe("3 short follow-up edits (≤ 8 words) that this tool can actually do with market/FRED series: add or swap a market, change window, show ratio or drawdown, add a macro driver on the right axis, switch to USD, rank as bars. Never fundamentals, sector weights, earnings or rolling windows."),
+  followUps: z.array(z.string()).describe("3 short follow-up edits (≤ 8 words) that this tool can actually do with market/FRED series: add or swap a market, change window, show ratio or drawdown, add a macro driver on the right axis, switch to USD, rank as bars. Ratios only between two prices/indices, never price vs a yield. Never fundamentals, sector weights, earnings or rolling windows."),
 });
 
 export async function analyse(built: BuiltChart, idea: string) {
-  const series = built.series.filter((s) => s.points.length).map((s) => `${s.label} [${s.unit}${s.currency ? `, ${s.currency}` : ""}${s.derived ? ", derived" : ""}]`).join("; ");
+  const inv = new Set(built.config.series.filter((d) => d.invert).map((d) => d.id));
+  const series = built.series.filter((s) => s.points.length).map((s) => `${s.label} [${s.unit}${s.currency ? `, ${s.currency}` : ""}${s.derived ? ", derived" : ""}${inv.has(s.id) ? ", drawn on an inverted axis for display only — the values and facts are the actual series, never call the series itself 'inverted'" : ""}]`).join("; ");
   const system = `You are a senior sell-side strategist writing the headline and commentary under one exhibit.
 Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses; never invent a number, date or cause you cannot support from the facts (you may name well-known events, e.g. "the 2022 rate shock", only as context for a dated move in the facts). 2–3 bullets. Annotations: at most 2, only for meaningful turning points that appear in the facts (a peak, trough or regime break inside the window) — never the start or end of the chart. Tone: confident, specific, no hedging filler.`;
   const user = `ANALYST'S IDEA: ${idea}\nCHART: ${built.config.chartType}; ${built.subtitle}\nSERIES: ${series}\nFACTS:\n${built.facts.map((f) => `${f.id}: ${f.text}`).join("\n")}`;
