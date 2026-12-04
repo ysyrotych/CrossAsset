@@ -215,6 +215,32 @@ plt.show()
   download(new Blob([code], { type: "text/x-python" }), `${slug(headline)}.py`);
 }
 
+// Computed (quant-engine) exhibits: the result table and the Python that produced it.
+function analysisTable(built: BuiltChart): (string | number | null)[][] {
+  const a = built.analysis!;
+  if (a.table?.columns.length) return [a.table.columns, ...a.table.rows];
+  const head = [a.kind === "lines" ? (a.xLabel || "x") : "Category", ...a.series.flatMap((s) => [s.name, ...(s.lo ? [`${s.name} CI low`, `${s.name} CI high`] : []), ...(s.n ? [`${s.name} n`] : [])])];
+  const keys = a.kind === "lines" ? a.x ?? [] : a.categories ?? [];
+  return [head, ...keys.map((k, i) => [k, ...a.series.flatMap((s) => [s.values[i], ...(s.lo ? [s.lo[i] ?? null, s.hi?.[i] ?? null] : []), ...(s.n ? [s.n[i] ?? null] : [])])])];
+}
+export function exportAnalysisCSV(built: BuiltChart, name: string) {
+  const q = (v: string | number | null) => (v == null ? "" : typeof v === "number" ? String(v) : `"${v.replace(/"/g, '""')}"`);
+  download(new Blob([analysisTable(built).map((r) => r.map(q).join(",")).join("\n")], { type: "text/csv" }), `${slug(name)}.csv`);
+}
+export function exportAnalysisXLSX(built: BuiltChart, name: string) {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(analysisTable(built)), "Results");
+  const a = built.analysis!;
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Headline", a.headline], ["Subtitle", a.subtitle], ["Method", a.method], ["Task", a.task], ["Series", a.refs.join(", ")], [], ["Facts", ""], ...built.facts.map((f) => [f.id, f.text])]), "Notes");
+  const bytes = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+  download(new Blob([bytes.slice().buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${slug(name)}.xlsx`);
+}
+export function exportAnalysisCode(built: BuiltChart, name: string) {
+  const a = built.analysis!;
+  const body = `# ${a.headline}\n# Task: ${a.task}\n# Series: ${a.refs.join(", ")}  (data.csv: date + one column per series)\n# Method: ${a.method}\n\n${(built.code ?? []).join("\n\n# ---\n\n")}\n`;
+  download(new Blob([body], { type: "text/x-python" }), `${slug(name)}.py`);
+}
+
 export function exportFlowJSON(spec: FlowSpec) {
   download(new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" }), `${slug(spec.title)}.json`);
 }

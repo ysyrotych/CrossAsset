@@ -2,7 +2,7 @@
 
 export type Source = "FRED" | "Yahoo" | "Custom";
 export type Freq = "D" | "W" | "M" | "Q";
-export type ChartType = "line" | "area" | "bar" | "combo" | "scatter" | "snapshot" | "analog" | "seasonal";
+export type ChartType = "line" | "area" | "bar" | "combo" | "scatter" | "snapshot" | "analog" | "seasonal" | "custom";
 export type Transform = "level" | "rebase100" | "pct_from_start" | "yoy" | "drawdown" | "zscore";
 export type Range = "6M" | "1Y" | "2Y" | "3Y" | "5Y" | "10Y" | "20Y" | "MAX";
 export type HouseStyle = "crossasset" | "goldman" | "jpmorgan" | "evercore" | "bofa" | "wellsfargo";
@@ -110,6 +110,22 @@ export interface BuiltChart {
   refLines: { y: number; label: string; axis: "left" | "right"; strong?: boolean }[];
   band?: { label: string };                // rows carry lo/hi keys for a range band
   warnings: string[];
+  analysis?: AnalysisResult;   // chartType "custom": computed by the quant engine
+  code?: string[];             // the Python that produced it (shown under "Method")
+}
+
+// Output of the code-execution quant engine. Numbers come from the program's stdout.
+export interface AnalysisResult {
+  kind: "bars" | "lines" | "scatter" | "table";
+  headline: string; subtitle: string; unit: string;
+  categories?: string[];
+  x?: (string | number)[];
+  xLabel?: string; yLabel?: string;
+  series: { name: string; values: (number | null)[]; lo?: (number | null)[]; hi?: (number | null)[]; n?: (number | null)[]; x?: (number | null)[] }[];
+  table?: { columns: string[]; rows: (string | number | null)[][] };
+  refLines?: { y: number; label: string }[];
+  facts: string[]; takeaways: string[]; method: string;
+  task: string; refs: string[]; start: string;
 }
 
 export interface Commentary {
@@ -126,6 +142,7 @@ export interface Proposal {
   preview: { id: string; label: string; points: [number, number][] }[]; // sparkline
   verified: boolean;
   warnings: string[];
+  analysis?: { task: string; refs: string[]; start: string };   // computed exhibit (quant engine) instead of a series chart
 }
 
 export interface CustomDataset { name: string; points: Point[]; unit?: string }

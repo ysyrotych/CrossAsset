@@ -96,7 +96,7 @@ async function yahoo(code: string, start: number, intervalOverride?: string): Pr
   });
 }
 
-async function fetchRaw(source: Source, code: string, start: number, custom?: CustomDataset[], interval?: string): Promise<Raw> {
+export async function fetchRaw(source: Source, code: string, start: number, custom?: CustomDataset[], interval?: string): Promise<Raw> {
   if (source === "FRED") return fred(code, start);
   if (source === "Yahoo") return yahoo(code, start, interval);
   const ds = custom?.find((d) => d.name === code);
@@ -133,6 +133,9 @@ export async function searchSeries(q: string): Promise<SearchHit[]> {
         if (x.quoteType === "CURRENCY" || x.quoteType === "CRYPTOCURRENCY") s += 10;
         if (x.quoteType === "FUTURE") s += wantsFuture ? 25 : -30;
         if (/single stock futures?/i.test(name)) s -= 200;
+        // A dated contract (MGC=F "Feb-2027", "NQZ26", "Dec 26") has months of history, not years — continuous =F only.
+        if (x.quoteType === "FUTURE" && (/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[- ]?'?\d{2,4}\b/i.test(name) || /[FGHJKMNQUVXZ]\d{2}\b/.test(x.symbol))) s -= 60;
+        if (x.quoteType === "FUTURE" && /^(M|MICRO)/i.test(x.symbol) && /micro/i.test(name)) s -= 15;
         if (/[.\-]/.test(x.symbol) && x.quoteType === "EQUITY") s -= 12;      // foreign line of a US name
         if (/nasdaq|nyse/i.test(x.exchDisp ?? "")) s += 6;
         if (clean && name.toLowerCase().includes(clean.toLowerCase())) s += 8;

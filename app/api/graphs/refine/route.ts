@@ -1,22 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildChart } from "@/lib/graphs/data";
+import { analysisCommentary, runAnalysis } from "@/lib/graphs/compute";
 import { analyse, describeChange, refine, type ChatTurn, type Usage } from "@/lib/graphs/llm";
-import type { ChartConfig, Commentary, CustomDataset } from "@/lib/graphs/types";
+import type { BuiltChart, ChartConfig, Commentary, CustomDataset } from "@/lib/graphs/types";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 90;
+export const maxDuration = 300;
 
 const dataKey = (c: ChartConfig) => JSON.stringify([c.series, c.derived, c.range, c.start, c.transform, c.currency, c.chartType, c.snapshotMetric, c.events, c.eventWindow, c.options.bands]);
 
 export async function POST(req: NextRequest) {
   try {
-    const { config, message, custom = [], idea = "", headline = "", commentary = null, history = [] } = await req.json() as {
-      config: ChartConfig; message: string; custom?: CustomDataset[]; idea?: string; headline?: string; commentary?: Commentary | null; history?: ChatTurn[];
+    const { config, message, custom = [], idea = "", headline = "", commentary = null, history = [], analysisBuilt = null } = await req.json() as {
+      config: ChartConfig; message: string; custom?: CustomDataset[]; idea?: string; headline?: string; commentary?: Commentary | null; history?: ChatTurn[]; analysisBuilt?: BuiltChart | null;
     };
     if (!message?.trim()) return NextResponse.json({ error: "Say what to change." }, { status: 400 });
-    const current = await buildChart(config, custom);          // cached fetches; gives the copilot authoritative facts
+    // Computed exhibits can't be rebuilt from the spec; the client sends the result it is showing.
+    const current = config.chartType === "custom" && analysisBuilt?.analysis ? analysisBuilt : await buildChart(config, custom);
     const r = await refine(config, message.trim(), custom, { idea, headline, commentary, history: history.slice(-10), current });
     const usage: Usage[] = [r.usage];
+
+    if (r.intent === "compute") {
+      const c = r.compute;
+      const a = await runAnalysis({ task: c.task || message, refs: c.refs.length ? c.refs : config.series.map((s) => `${s.source}:${s.code}`), start: c.start }, custom,
+        `${idea}\nConversation: ${history.slice(-4).map((t) => t.text).join(" | ")}\nLatest request: ${message}`);
+      usage.push(a.usage);
+      return NextResponse.json({ built: a.built, commentary: analysisCommentary(a.built), reply: r.reply, answer: r.answer, headline: a.built.analysis?.headline ?? "",
+        changes: ["Computed in Python", `${a.built.analysis?.kind ?? ""}`].filter(Boolean), suggestions: r.suggestions, warnings: a.warnings, usage });
+    }
 
     if (r.intent === "answer" && r.annotations.mode === "keep") {
       return NextResponse.json({ built: null, commentary: null, reply: r.reply, answer: r.answer, headline: r.headline, changes: [], suggestions: r.suggestions, warnings: [], usage });

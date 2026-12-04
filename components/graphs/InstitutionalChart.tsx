@@ -6,6 +6,7 @@ import {
   ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
 import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
+import AnalysisBody from "@/components/graphs/AnalysisBody";
 import { STYLES, fmtValue, timeTicks } from "@/lib/graphs/styles";
 import type { Branding, BuiltChart, ChartElement, HouseStyle, ResolvedSeries } from "@/lib/graphs/types";
 
@@ -344,8 +345,8 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
           <span>{hasLeft ? leftUnit : ""}</span><span>{hasRight ? rightUnit : ""}</span>
         </div>
       )}
-      <div ref={plotRef} style={{ position: "relative", width: "100%", height: cfg.chartType === "snapshot" ? Math.max(180, (built.snapshot?.length ?? 0) * 34 + 30) : height }}>
-        <ResponsiveContainer width="100%" height="100%">{body}</ResponsiveContainer>
+      <div ref={plotRef} style={{ position: "relative", width: "100%", height: built.analysis ? "auto" : cfg.chartType === "snapshot" ? Math.max(180, (built.snapshot?.length ?? 0) * 34 + 30) : height }}>
+        {built.analysis ? <AnalysisBody a={built.analysis} st={st} height={height} options={cfg.options} /> : <ResponsiveContainer width="100%" height="100%">{body}</ResponsiveContainer>}
         {notes.map((n) => (
           <div key={n.id} onPointerDown={(e) => dragNote(e, n.id)}
             style={{ position: "absolute", left: `${n.x * 100}%`, top: `${n.y * 100}%`, maxWidth: 220, background: "rgba(255,255,255,0.94)", border: `1px solid ${st.grid}`, borderLeft: `2px solid ${st.accent}`,

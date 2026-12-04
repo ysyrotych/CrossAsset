@@ -91,10 +91,20 @@ const CRAFT = `How top sell-side desks (Goldman Sachs, J.P. Morgan, BofA, Everco
 
 // ── Planner ───────────────────────────────────────────────────────────────────
 
+const ComputeZ = z.object({
+  needed: z.boolean().describe("true when the idea needs custom statistics beyond the chart spec (see QUANT ENGINE)"),
+  title: z.string().describe("Message-first working title for the computed exhibit; empty if not needed"),
+  task: z.string().describe("Precise spec for a quant: inputs, return definitions, conditioning rule, buckets/thresholds, windows, statistics, CI method, what to plot (bars/lines/scatter/table) and on which axes. Empty if not needed."),
+  refs: z.array(z.string()).describe("Series needed, as Yahoo:/FRED:/Custom: refs from the list or search:<ticker or name>"),
+  start: z.string().describe("YYYY-MM-DD sample start (long samples for regime work, e.g. 1990-01-01); empty for ~20 years"),
+});
 const PlanZ = z.object({
   thesis: z.string().describe("One sentence restating the user's idea as a testable claim"),
+  analysis: ComputeZ.describe("A computed exhibit, offered as the FIRST proposal when the idea asks for statistics charts alone cannot show"),
   proposals: z.array(z.object({ angle: z.string().describe("One sentence: what this view proves and why a PM would care"), chart: ChartZ })),
 });
+
+export const QUANT_RULE = `QUANT ENGINE — you are never limited to the chart spec. When the question needs statistics the spec cannot express, request a computation: regime/bucketed statistics (e.g. correlation by yield level), conditioning on another variable, bootstrap or confidence intervals, sample counts, rolling windows in days (e.g. 90-day correlation of daily returns), betas/regressions/R², hedge ratios, distributions/histograms/percentiles, hit rates, forward returns after a signal or threshold, drawdown/recovery tables, cross-asset correlation matrices, volatility regimes, custom event windows. A Python sandbox will run it on the real daily data and the numbers come from code. Never refuse for lack of a chart type and never fake it with duplicated series.`;
 
 export async function plan(idea: string, custom: CustomDataset[], customOnly: boolean) {
   const candidates = customOnly ? [] : retrieve(idea, 45);
@@ -102,6 +112,8 @@ export async function plan(idea: string, custom: CustomDataset[], customOnly: bo
   const customList = custom.map((d) => `Custom:${d.name} | user upload | ${d.points.length} points`).join("\n");
   const system = `You are the head of a sell-side research charting desk. You turn an analyst's idea into 3–4 distinct, publication-grade chart proposals backed by real data.
 ${CRAFT}
+${QUANT_RULE}
+If the idea needs it, fill "analysis" (it becomes the first proposal); still give 2–3 ordinary chart proposals as context views.
 Rules:
 - Use ONLY refs from the AVAILABLE SERIES list${customOnly ? " (custom uploads only — do not use any other source)" : ', or "search:<query>" when the idea needs something not listed (single stocks: just the ticker, e.g. "search:NVDA")'}.
 - Proposals must be genuinely different angles (e.g. headline comparison, relative ratio, risk/drawdown, macro driver, league table).
@@ -111,7 +123,7 @@ EVENT LIBRARY (use these exact dates for event studies):
 ${eventCatalogText()}`;
   const user = `TODAY: ${new Date().toISOString().slice(0, 10)}\nIDEA: ${idea}\n\nAVAILABLE SERIES (source:code | name | region | unit | freq):\n${customList}${customList && list ? "\n" : ""}${list || "(none)"}`;
   const { data, usage } = await structured(PLANNER_MODEL, system, user, PlanZ, "medium");
-  return { thesis: data.thesis, proposals: data.proposals, usage };
+  return { thesis: data.thesis, proposals: data.proposals, analysis: data.analysis, usage };
 }
 
 // ── Turn model output into a ChartConfig (resolving search: refs) ─────────────
@@ -125,6 +137,12 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
     const code = rest.join(":").trim();
     if (code.toUpperCase() === "USREC") { out.recessions = true; continue; } // shading, not a line
     if (prefix === "search") {
+      // The verified catalog wins over a live search (live results can be dated futures or foreign lines).
+      const local = retrieve(code, 1, true)[0];
+      if (local && local.label.toLowerCase().split(/[\s()]+/).some((w) => w.length > 2 && code.toLowerCase().split(/\s+/).includes(w))) {
+        series.push({ id, source: local.source, code: local.code, label: s.label || local.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert, shift: s.shift ? Math.max(-24, Math.min(24, s.shift)) : undefined });
+        continue;
+      }
       const hits = await searchSeries(code);
       const hit = hits.find((h) => h.source === "Yahoo") ?? hits[0];   // searchSeries already ranks the obvious instrument first
       if (!hit) { warnings.push(`No data found for "${code}".`); continue; }
@@ -159,7 +177,7 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
 export function fromConfig(c: ChartConfig): ChartOut {
   const idx = new Map(c.series.map((s, i) => [s.id, i]));
   return {
-    title: c.title, chartType: c.chartType, range: c.range, start: c.start ?? "", transform: c.transform, currency: c.currency,
+    title: c.title, chartType: c.chartType === "custom" ? "line" : c.chartType, range: c.range, start: c.start ?? "", transform: c.transform, currency: c.currency,
     snapshotMetric: c.snapshotMetric ?? "total_return", recessions: c.options.recessions,
     series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden, invert: !!s.invert, shift: s.shift ?? 0 })),
     derived: c.derived.map((d) => ({ label: d.label, op: d.op, window: d.window ?? 0, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
@@ -210,7 +228,8 @@ Rules: cite only the numbered FACTS; every bullet must list the fact IDs it uses
 // ── Chart copilot: chat message → answer and/or edit, with full context ─────
 
 const RefineZ = z.object({
-  intent: z.enum(["edit", "answer", "both"]).describe("edit = change the chart; answer = a question about the chart/data, leave the chart unchanged; both = answer and also change it"),
+  intent: z.enum(["edit", "answer", "both", "compute"]).describe("edit = change the chart; answer = a question about the chart/data, leave the chart unchanged; both = answer and also change it; compute = run the quant engine and replace the exhibit with the computed result"),
+  compute: ComputeZ.describe("For intent=compute: the computation. Otherwise needed=false and empty fields."),
   reply: z.string().describe("≤ 25 words. For edits, say what changed concretely (e.g. 'Added Nikkei 225 in USD; window now starts Jan 2020.'). For answers, a one-line lead-in."),
   answer: z.string().describe("For answer/both: 2–4 sentences an analyst can paste, using only numbers from FACTS and citing them inline like [F3]. Say plainly when the data shown cannot answer it and suggest the chart that would. Empty string for pure edits."),
   chart: ChartZ.describe("The full chart spec after the edit. For intent=answer return the CURRENT CHART unchanged."),
@@ -239,6 +258,8 @@ export async function refine(config: ChartConfig, message: string, custom: Custo
 You can (a) answer questions about what the chart shows, grounded only in the FACTS and STATS below, and/or (b) edit the chart spec. Decide which from the message: questions ("why…", "what does…", "is…", "how much…") are answers; instructions are edits; "show me whether…" is usually both.
 Resolve references using the CONVERSATION ("it", "that one", "the second series", "undo the yen", "go back to 10 years"). Keep every part of the spec the user did not ask to change — series order, labels, axes, colours-by-order, transform, window.
 ${CRAFT}
+${QUANT_RULE}
+${b.analysis ? `THE CURRENT EXHIBIT IS A COMPUTED ANALYSIS. Task: ${b.analysis.task}\nRefs: ${b.analysis.refs.join(", ")}; start ${b.analysis.start || "default"}. Follow-up edits to it (other buckets, windows, CI level, more series, different plot) are intent=compute with an updated full task; switching back to a plain market chart is intent=edit.` : ""}
 Editing rules:
 - Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else. For single stocks write just the ticker, e.g. "search:NBIS", "search:CRWV", "search:META"; for indices the index name, e.g. "search:Hang Seng index".
 - "Never more than 4 series" is a style default, not a hard limit: if the analyst explicitly asks to add a fifth, add it (up to 6) and mention it may be busy — never silently drop something they did not ask to remove.
@@ -270,7 +291,7 @@ ${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Cu
   const { data, usage } = await structured(WRITER_MODEL, system, user, RefineZ, "low", 6000);
   const intent = data.intent;
   let next = config, warnings: string[] = [];
-  if (intent !== "answer") {
+  if (intent === "edit" || intent === "both") {
     const r = await toConfig(data.chart, custom);
     next = r.config; warnings = r.warnings;
     const ax = data.chart.axis;
@@ -278,7 +299,7 @@ ${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Cu
       endLabels: next.chartType === "analog" || next.chartType === "seasonal" ? false : config.options.endLabels,
       axisMin: ax?.min ?? null, axisMax: ax?.max ?? null, axisMinR: ax?.rightMin ?? null, axisMaxR: ax?.rightMax ?? null };
   }
-  return { config: next, intent, reply: data.reply, answer: data.answer.trim(), headline: data.headline.trim(), annotations: data.annotations,
+  return { config: next, intent, compute: data.compute, reply: data.reply, answer: data.answer.trim(), headline: data.headline.trim(), annotations: data.annotations,
     suggestions: data.suggestions.slice(0, 3), warnings, usage };
 }
 

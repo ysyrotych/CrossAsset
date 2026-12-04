@@ -6,7 +6,7 @@ import ExcelChart, { type ExcelDesign, type ExcelType } from "@/components/graph
 import FlowDiagram, { type FlowEditor, type FlowLabelMode, type FlowSel } from "@/components/graphs/FlowDiagram";
 import { arrange, layoutFlow, type Positions } from "@/lib/graphs/layout";
 import { EXCEL_COLOR_MODES, EXCEL_LOOKS, EXCEL_THEMES, STYLES, excelPalette, type ExcelColorMode } from "@/lib/graphs/styles";
-import { copyPNG, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
+import { copyPNG, exportAnalysisCode, exportAnalysisCSV, exportAnalysisXLSX, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
   Branding, BuiltChart, ChartConfig, ChartElement, ChartType, Commentary, CustomDataset, FlowEdge, FlowKind, FlowNode, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
 } from "@/lib/graphs/types";
@@ -292,7 +292,7 @@ function AddToChart({ built, custom, elements, setElements, onAddSeries, onAddDe
     <div className={`${card} px-4 py-3`}>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={`${label} mr-1`}>Add to chart</span>
-        {ADD_KINDS.filter((k) => !k.time || isTime).map((k) => (
+        {ADD_KINDS.filter((k) => (!k.time || isTime) && (!built.analysis || k.id === "note")).map((k) => (
           <button key={k.id} title={k.hint} onClick={() => setOpen(open === k.id ? null : k.id)} disabled={busy && (k.id === "series" || k.id === "derived")}
             className={`h-7 rounded-full border px-2.5 text-[12px] disabled:opacity-40 ${open === k.id ? "border-[#2f6fde] bg-[#eef3fc] text-[#173a7a]" : "border-[#e5e7eb] text-[#374151] hover:border-[#2f6fde]"}`}>＋ {k.label}</button>
         ))}
@@ -389,6 +389,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   const [takeawaysSide, setTakeawaysSide] = useState(false);
   const [endLabelMode, setEndLabelMode] = useState<"value" | "name">("value");
   const [elements, setElements] = useState<ChartElement[]>([]);
+  const [buildingAnalysis, setBuildingAnalysis] = useState(false);
   const exhibitRef = useRef<HTMLDivElement>(null);
 
   async function generate(text = idea) {
@@ -401,9 +402,11 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   }
 
   async function choose(p: Proposal) {
-    setErr(""); setStage("building");
+    setErr(""); setStage("building"); setBuildingAnalysis(!!p.analysis);
     try {
-      const r = await post<{ built: BuiltChart; commentary: Commentary; usage: Usage[] }>("/api/graphs/build", { config: p.config, custom, idea, analyze: true });
+      const r = p.analysis
+        ? await post<{ built: BuiltChart; commentary: Commentary; usage: Usage[] }>("/api/graphs/analyze", { ...p.analysis, idea, custom })
+        : await post<{ built: BuiltChart; commentary: Commentary; usage: Usage[] }>("/api/graphs/build", { config: p.config, custom, idea, analyze: true });
       setBuilt(r.built); setCommentary(r.commentary); setHeadline(r.commentary?.headline || p.config.title); addUsage(r.usage); setStage("chart");
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setStage("proposals"); }
   }
@@ -435,9 +438,10 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
     if (!built || !text.trim() || busy) return;
     const history = chat.map((m) => ({ role: m.role, text: [m.text, m.answer].filter(Boolean).join(" ") }));
     setChat((c) => [...c, { role: "user", text }]); setMsg(""); setBusy("Thinking…"); setErr("");
+    const slow = setTimeout(() => setBusy((b) => (b === "Thinking…" ? "Thinking… (running Python on the data)" : b)), 12000);
     try {
       const r = await post<{ built: BuiltChart | null; commentary: Commentary | null; reply: string; answer: string; headline: string; changes: string[]; suggestions: string[]; warnings: string[]; usage: Usage[] }>(
-        "/api/graphs/refine", { config: built.config, message: text, custom, idea, headline, commentary, history });
+        "/api/graphs/refine", { config: built.config, message: text, custom, idea, headline, commentary, history, analysisBuilt: built.analysis ? built : null });
       if (r.built) {
         setUndoStack((u) => [...u.slice(-19), { built, commentary, headline }]);
         setBuilt(r.built);
@@ -448,7 +452,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
       setSuggest(r.suggestions);
       setChat((c) => [...c, { role: "ai", text: r.reply, answer: r.answer, changes: r.changes, warnings: r.warnings, edited: !!r.built }]);
     } catch (e) { setChat((c) => [...c, { role: "ai", text: `Couldn't do that: ${e instanceof Error ? e.message : e}` }]); }
-    finally { setBusy(""); }
+    finally { clearTimeout(slow); setBusy(""); }
   }
 
   function undo() {
@@ -539,12 +543,15 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                   className={`${card} group p-4 text-left transition-all hover:border-[#2f6fde] hover:shadow-md disabled:opacity-60`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="text-[14px] font-semibold leading-snug text-[#0c1b38]">{p.config.title}</div>
+                    {p.analysis ? <span className="shrink-0 rounded-full bg-[#eef3fc] px-2 py-0.5 text-[10.5px] font-semibold text-[#173a7a]">⚙ Computed · Python</span> : (
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${p.verified ? "bg-[#ecfdf3] text-[#147a4f]" : "bg-[#fff7e6] text-[#a16207]"}`}>
                       {p.verified ? "✓ Data verified" : "Partial data"}
-                    </span>
+                    </span>)}
                   </div>
                   <div className="mt-1 text-[12.5px] leading-snug text-[#6b7280]">{p.angle}</div>
-                  <div className="mt-3 rounded-lg bg-[#fafbfc] px-2 py-1"><Sparkline series={p.preview} colors={st.palette} /></div>
+                  {p.analysis ? (
+                    <div className="mt-3 rounded-lg bg-[#fafbfc] px-3 py-2 font-mono text-[10.5px] leading-snug text-[#4b5563]">{p.analysis.refs.join(" · ")}{p.analysis.start ? ` · since ${p.analysis.start.slice(0, 4)}` : ""}<br />daily data → Python sandbox → exact numbers, n and CIs</div>
+                  ) : <div className="mt-3 rounded-lg bg-[#fafbfc] px-2 py-1"><Sparkline series={p.preview} colors={st.palette} /></div>}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {p.config.series.filter((s) => !s.hidden).map((s) => (
                       <span key={s.id} className="rounded bg-[#f3f4f6] px-1.5 py-0.5 text-[10.5px] text-[#4b5563]">{s.label} · {s.source}</span>
@@ -556,7 +563,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                 </button>
               ))}
             </div>
-            {stage === "building" && <div className={`${card} p-4`}><Spinner text="Fetching full history, computing statistics, writing commentary…" /></div>}
+            {stage === "building" && <div className={`${card} p-4`}><Spinner text={buildingAnalysis ? "Fetching daily history and running the analysis in Python (usually 30–90 seconds)…" : "Fetching full history, computing statistics, writing commentary…"} /></div>}
           </div>
         )}
 
@@ -565,6 +572,8 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
             {/* Toolbar */}
             <div className={`${card} flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3`}>
               <button onClick={() => setStage("proposals")} className="text-[12.5px] text-[#2f6fde] hover:underline">← Proposals</button>
+              {built.analysis && <span className="rounded-md bg-[#eef3fc] px-2 py-1 text-[11.5px] font-medium text-[#173a7a]">⚙ Computed in Python on daily data — ask the copilot to change buckets, windows, CIs or series</span>}
+              {!built.analysis && <>
               <Seg size="xs" value={cfg.start ? ("" as Range) : cfg.range} options={RANGES.map((r) => ({ id: r, label: r }))} onChange={(range) => rebuild({ range, start: undefined })} />
               {cfg.start && <span className="rounded-md bg-[#eef3fc] px-2 py-1 text-[11.5px] font-medium text-[#173a7a]">Since {cfg.start.slice(0, 7)}</span>}
               <select value={cfg.transform} onChange={(e) => rebuild({ transform: e.target.value as Transform })}
@@ -583,12 +592,15 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                 </select>
               )}
               <Seg size="xs" value={cfg.currency} options={[{ id: "native", label: "Local ccy" }, { id: "USD", label: "USD" }]} onChange={(currency) => rebuild({ currency })} />
+              </>}
               <div className="flex flex-wrap items-center gap-3">
+                {!built.analysis && <>
                 <Toggle on={cfg.options.recessions} onChange={(v) => rebuild({ options: { ...cfg.options, recessions: v } })}>Recessions</Toggle>
                 <Toggle on={cfg.options.endLabels} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, endLabels: v } } })}>End labels</Toggle>
                 {cfg.options.endLabels && <Seg size="xs" value={endLabelMode} options={[{ id: "value", label: "Value" }, { id: "name", label: "Name, value" }]} onChange={setEndLabelMode} />}
                 <Toggle on={cfg.options.logScale} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, logScale: v } } })}>Log</Toggle>
                 {(cfg.chartType === "line" || cfg.chartType === "area") && <Toggle on={!!cfg.options.bands} onChange={(v) => rebuild({ options: { ...cfg.options, bands: v } })}>±σ bands</Toggle>}
+                </>}
                 {cfg.chartType !== "scatter" && (
                   <AxisLimits label={cfg.chartType === "snapshot" ? "Bar axis" : "Y axis"} min={cfg.options.axisMin} max={cfg.options.axisMax}
                     onChange={(axisMin, axisMax) => { setUndoStack((u) => [...u.slice(-19), { built, commentary, headline }]); setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, axisMin, axisMax } } }); }} />
@@ -646,14 +658,38 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                   <button className={btnGhost} onClick={() => exhibitRef.current && exportPNG(exhibitRef.current, headline)}>PNG (3×)</button>
                   <button className={btnGhost} onClick={async () => { if (exhibitRef.current) { await copyPNG(exhibitRef.current); setBusy("Copied to clipboard"); setTimeout(() => setBusy(""), 1500); } }}>Copy image</button>
                   <button className={btnGhost} onClick={() => exhibitRef.current && exportSVG(exhibitRef.current, headline)}>SVG</button>
+                  {built.analysis ? (<>
+                    <button className={btnGhost} onClick={() => exportAnalysisXLSX(built, headline)}>Excel (results)</button>
+                    <button className={btnGhost} onClick={() => exportAnalysisCSV(built, headline)}>CSV</button>
+                    <button className={btnGhost} onClick={() => exportAnalysisCode(built, headline)}>Python code</button>
+                  </>) : (<>
                   <button className={btnGhost} onClick={() => exportXLSX(built, { title: headline, type: cfg.chartType === "bar" ? "column" : cfg.chartType === "area" ? "area" : cfg.chartType === "scatter" ? "scatter" : cfg.chartType === "combo" ? "combo" : "line", commentary, nativeChart: cfg.chartType !== "snapshot", colors: st.palette })}>Excel + native chart</button>
                   <button className={btnGhost} onClick={() => exportCSV(built, headline)}>CSV</button>
                   <button className={btnGhost} onClick={() => exportPython(built, headline, styleId)}>Python</button>
+                  </>)}
                   <span className="ml-auto text-[11px] text-[#9ca3af]">Exports run in your browser — no AI cost</span>
                 </div>
 
                 {built.warnings.length > 0 && (
                   <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#92400e]">{built.warnings.join(" ")}</div>
+                )}
+                {built.analysis && (
+                  <details className={`${card} px-4 py-3`}>
+                    <summary className="cursor-pointer text-[12.5px] font-medium text-[#0c1b38]">Method, results table &amp; code</summary>
+                    <div className="mt-2 space-y-3 text-[12px] text-[#374151]">
+                      <div><span className="font-semibold">Task: </span>{built.analysis.task}</div>
+                      {built.analysis.method && <div><span className="font-semibold">Method: </span>{built.analysis.method}</div>}
+                      {built.analysis.table && (
+                        <div className="max-h-72 overflow-auto rounded border border-[#e5e7eb]">
+                          <table className="w-full text-[11.5px] tabular-nums">
+                            <thead className="sticky top-0 bg-[#f6f8fb]"><tr>{built.analysis.table.columns.map((c, i) => <th key={i} className={`px-2 py-1 font-semibold ${i ? "text-right" : "text-left"}`}>{c}</th>)}</tr></thead>
+                            <tbody>{built.analysis.table.rows.map((r, i) => <tr key={i} className="border-t border-[#f3f4f6]">{r.map((v, j) => <td key={j} className={`px-2 py-0.5 ${j ? "text-right" : ""}`}>{typeof v === "number" ? +v.toFixed(4) : v ?? "–"}</td>)}</tr>)}</tbody>
+                          </table>
+                        </div>
+                      )}
+                      {!!built.code?.length && <pre className="max-h-80 overflow-auto rounded bg-[#0c1b38] p-3 text-[11px] leading-relaxed text-[#e5e7eb]">{built.code.join("\n\n# ───\n\n")}</pre>}
+                    </div>
+                  </details>
                 )}
               </div>
 
@@ -684,7 +720,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                   </details>
                 </div>
 
-                <div className={`${card} p-4`}>
+                {built.stats.length > 0 && <div className={`${card} p-4`}>
                   <div className={label}>Statistics</div>
                   <table className="mt-2 w-full table-fixed text-[11.5px] [&_td]:px-1 [&_th]:px-1">
                     <colgroup><col className="w-[38%]" /><col /><col /><col /><col /></colgroup>
@@ -704,7 +740,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                       })}
                     </tbody>
                   </table>
-                </div>
+                </div>}
 
                 <div className={`${card} flex flex-col p-4`}>
                   <div className="flex items-center justify-between">
@@ -736,7 +772,7 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                         {!!m.warnings?.length && <div className="mt-1 text-[11px] text-[#92400e]">{m.warnings.join(" ")}</div>}
                       </div>
                     ))}
-                    {busy === "Thinking…" && <div className="mr-4 rounded-lg bg-[#f3f4f6] px-3 py-2"><Spinner text="Reading the chart…" /></div>}
+                    {busy.startsWith("Thinking…") && <div className="mr-4 rounded-lg bg-[#f3f4f6] px-3 py-2"><Spinner text={busy.length > 10 ? "Running the computation in Python on the full daily history…" : "Reading the chart…"} /></div>}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {(suggest.length ? suggest : commentary?.followUps ?? []).concat(["Mark the key turning points", "How stretched is this vs history?", "Show relative performance as a ratio"]).filter((x, i, arr) => arr.indexOf(x) === i).slice(0, 5).map((f) => (
