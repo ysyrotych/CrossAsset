@@ -71,7 +71,8 @@ const CRAFT = `How top sell-side desks (Goldman Sachs, J.P. Morgan, BofA, Everco
 - Drawdown views show pain and recovery; YoY suits macro data (CPI, payrolls, GDP).
 - Scatter for "does X explain Y" (first series = x, second = y), with enough history (5Y+).
 - Data limits: FRED ICE BofA spread series (BAML*) only have ~3 years of history — for longer credit stories use HYG/LQD or pick a 3Y range. Non-US government yields on FRED are monthly.
-- Never more than 4 drawn series. Each series comes from exactly one source. Prefer index levels for markets, ETFs only when USD tradable terms matter.`;
+- Never more than 4 drawn series on time-series charts; "snapshot" league tables should rank 6–8 markets/assets.
+- Dates: "this year"/"YTD" → start = Jan 1 of the current year; "since X" → start at that date; otherwise use range. Each series comes from exactly one source. Prefer index levels for markets, ETFs only when USD tradable terms matter.`;
 
 // ── Planner ───────────────────────────────────────────────────────────────────
 
@@ -90,7 +91,7 @@ Rules:
 - Use ONLY refs from the AVAILABLE SERIES list${customOnly ? " (custom uploads only — do not use any other source)" : ', or "search:<query>" when the idea needs something not listed'}.
 - Proposals must be genuinely different angles (e.g. headline comparison, relative ratio, risk/drawdown, macro driver, league table).
 - Choose a range that fits the question (default 10Y for structural stories, 1Y–3Y for recent moves).`;
-  const user = `IDEA: ${idea}\n\nAVAILABLE SERIES (source:code | name | region | unit | freq):\n${customList}${customList && list ? "\n" : ""}${list || "(none)"}`;
+  const user = `TODAY: ${new Date().toISOString().slice(0, 10)}\nIDEA: ${idea}\n\nAVAILABLE SERIES (source:code | name | region | unit | freq):\n${customList}${customList && list ? "\n" : ""}${list || "(none)"}`;
   const { data, usage } = await structured(PLANNER_MODEL, system, user, PlanZ, "medium");
   return { thesis: data.thesis, proposals: data.proposals, usage };
 }
@@ -100,7 +101,7 @@ Rules:
 export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<{ config: ChartConfig; warnings: string[] }> {
   const warnings: string[] = [];
   const series: SeriesDef[] = [];
-  for (const [i, s] of out.series.slice(0, 6).entries()) {
+  for (const [i, s] of out.series.slice(0, 8).entries()) {
     const id = `s${i + 1}`;
     const [prefix, ...rest] = s.ref.split(":");
     const code = rest.join(":").trim();
@@ -193,7 +194,7 @@ export async function refine(config: ChartConfig, message: string, custom: Custo
   const system = `You edit an existing chart specification for a sell-side analyst. Apply the request precisely and change nothing else.
 ${CRAFT}
 Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else.`;
-  const user = `CURRENT CHART:\n${JSON.stringify(fromConfig(config))}\n\nREQUEST: ${message}\n\nAVAILABLE SERIES:\n${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Custom:${d.name}`).join("\n")}` : ""}`;
+  const user = `TODAY: ${new Date().toISOString().slice(0, 10)}\nCURRENT CHART:\n${JSON.stringify(fromConfig(config))}\n\nREQUEST: ${message}\n\nAVAILABLE SERIES:\n${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Custom:${d.name}`).join("\n")}` : ""}`;
   const { data, usage } = await structured(PLANNER_MODEL, system, user, RefineZ, "medium");
   const { config: next, warnings } = await toConfig(data.chart, custom);
   next.options = { ...config.options, recessions: data.chart.recessions };
