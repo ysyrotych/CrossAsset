@@ -299,9 +299,12 @@ function Wheel({ cx, cy, r, spin, fill = INK }: { cx: number; cy: number; r: num
     </g>
   );
 }
-function ToonCar({ t, spin, sooty }: { t: number; spin: number; sooty: number }) {
-  const hatT = clamp01((t - 0.36) / 0.16), hatY = -70 * Math.sin(Math.PI * hatT), hatR = hatT > 0 && hatT < 1 ? hatT * 360 : hatT >= 1 ? -14 : 0;
-  const body = sooty > 0 ? "#5b6472" : C.blue, scarf = Math.sin(t * 60) * 3;
+function ToonCar({ sec, spin, sooty }: { sec: number; spin: number; sooty: number }) {
+  // Hat: launched by the bang, spins once, lands slightly askew with a small bounce.
+  const hatT = clamp01((sec - 2.45) / 0.9), land = clamp01((sec - 3.35) / 0.35);
+  const hatY = hatT < 1 ? -78 * Math.sin(Math.PI * hatT) : -6 * Math.sin(Math.PI * land) * (1 - land);
+  const hatR = hatT > 0 && hatT < 1 ? 360 * ease(hatT) : hatT >= 1 ? -12 : 0;
+  const body = sooty > 0 ? "#5b6472" : C.blue, scarf = Math.sin(sec * 9) * 3;
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d={`M60 -86 C48 ${-90 + scarf} 38 ${-84 - scarf} 24 ${-88 + scarf}`} stroke={C.sky} strokeWidth={5} fill="none" />
@@ -310,6 +313,7 @@ function ToonCar({ t, spin, sooty }: { t: number; spin: number; sooty: number })
       <circle cx={74} cy={-97} r={11} fill={sooty > 0 ? "#b9a594" : SKIN} stroke={INK} strokeWidth={2.5} />
       <circle cx={79} cy={-99} r={3.6} fill="#fff" stroke={INK} strokeWidth={1.6} /><circle cx={71} cy={-99} r={3.6} fill="#fff" stroke={INK} strokeWidth={1.6} />
       <path d={sooty > 0 ? "M70 -90 Q75 -93 80 -90" : "M70 -91 Q75 -88 80 -91"} stroke={INK} strokeWidth={1.8} fill="none" />
+      {sooty > 0 && <path d="M67 -106 L73 -104 M83 -106 L77 -104" stroke={INK} strokeWidth={2} />}
       <g transform={`translate(0 ${hatY}) rotate(${hatR} 74 -112)`}>
         <rect x={65} y={-125} width={18} height={15} fill={INK} /><rect x={61} y={-111} width={26} height={3.5} rx={1.5} fill={INK} />
       </g>
@@ -323,10 +327,10 @@ function ToonCar({ t, spin, sooty }: { t: number; spin: number; sooty: number })
     </g>
   );
 }
-function ToonCarriage({ t, phase, laugh, look }: { t: number; phase: number; laugh: number; look: number }) {
+function ToonCarriage({ sec, phase, amp, laugh, look, wheel }: { sec: number; phase: number; amp: number; laugh: number; look: number; wheel: number }) {
   const legs = [[14, 0], [26, Math.PI], [60, Math.PI], [72, 0]] as const;
-  const bob = phase ? -Math.abs(Math.sin(phase)) * 3 : 0, nod = laugh ? Math.sin(t * 160) * 7 : 0;
-  const tail = Math.sin(t * 40) * 10, whip = Math.sin(t * 30) * 8;
+  const bob = -Math.abs(Math.sin(phase)) * 3 * amp, nod = laugh ? Math.sin(sec * 22) * 6 * laugh : 0;
+  const tail = Math.sin(sec * 5) * 10, whip = Math.sin(sec * 4) * 8;
   return (
     <g strokeLinejoin="round" strokeLinecap="round">
       <path d="M112 -58 L134 -58" stroke={INK} strokeWidth={3} />
@@ -337,10 +341,10 @@ function ToonCarriage({ t, phase, laugh, look }: { t: number; phase: number; lau
       <circle cx={121} cy={-89} r={9} fill={SKIN} stroke={INK} strokeWidth={2.2} />
       <path d="M111 -94 C111 -106 131 -106 131 -94 Z M107 -94 L135 -94" fill={INK} stroke={INK} strokeWidth={2} />
       <path d={`M114 -76 L100 -70 Q ${80 + whip} -96 ${60 + whip} -112`} stroke={INK} strokeWidth={1.6} fill="none" />
-      <Wheel cx={142} cy={-17} r={17} spin={phase * 40} fill={C.navy} /><Wheel cx={206} cy={-24} r={24} spin={phase * 28} fill={C.navy} />
+      <Wheel cx={142} cy={-17} r={17} spin={wheel * (180 / Math.PI) / 17} fill={C.navy} /><Wheel cx={206} cy={-24} r={24} spin={wheel * (180 / Math.PI) / 24} fill={C.navy} />
       <g transform={`translate(0 ${bob})`}>
         <path d={`M82 -66 C${96 + tail} -58 ${100 + tail} -44 ${94 + tail * 1.4} -30`} stroke={MANE} strokeWidth={7} fill="none" />
-        {legs.map(([x, off], i) => { const a = phase ? Math.sin(phase + off) * 0.42 : 0; const x2 = x + Math.sin(a) * 40, y2 = -44 + Math.cos(a) * 40; return <g key={i}><path d={`M${x} -48 L${x2} ${y2 - bob}`} stroke={i % 3 ? HORSE_D : HORSE} strokeWidth={8} /><rect x={x2 - 5} y={y2 - bob - 3} width={10} height={5} rx={1.5} fill={INK} /></g>; })}
+        {legs.map(([x, off], i) => { const a = Math.sin(phase + off) * 0.42 * amp; const x2 = x + Math.sin(a) * 40, y2 = -44 + Math.cos(a) * 40; return <g key={i}><path d={`M${x} -48 L${x2} ${y2 - bob}`} stroke={i % 3 ? HORSE_D : HORSE} strokeWidth={8} /><rect x={x2 - 5} y={y2 - bob - 3} width={10} height={5} rx={1.5} fill={INK} /></g>; })}
         <ellipse cx={42} cy={-60} rx={44} ry={19} fill={HORSE} stroke={INK} strokeWidth={2.5} />
         <path d="M30 -72 L112 -60" stroke={INK} strokeWidth={2} strokeOpacity={0.8} />
         <g transform={`rotate(${look * 18 + nod} 6 -76)`}>
@@ -367,20 +371,26 @@ function Ticker({ x, name, px }: { x: number; name: string; px: number }) {
     </g>
   );
 }
+export const ANIM_SECONDS = 10;
 function Fig3Anim({ p, t = 1, ...f }: FigProps) {
-  const Wd = W - 64, H = 300, G = 262;
+  const Wd = W - 64, H = 300, G = 262, sec = t * ANIM_SECONDS;
   const notional = num(p, "notional", 10000);
-  const carX = -210 + 330 * easeOut(t / 0.28), drive = t < 0.3;
-  const cough = t > 0.28 && t < 0.36, bang = clamp01((t - 0.36) / 0.12), sooty = t > 0.4 ? 1 : 0;
-  const shake = cough ? Math.sin(t * 420) * 2.5 : bang > 0 && bang < 1 ? Math.sin(t * 600) * 3 * (1 - bang) : 0;
-  const carSpin = Math.min(t, 0.3) * 2400;
-  const cartIn = clamp01((t - 0.42) / 0.2), cartX = 720 - 330 * easeOut(cartIn), trot = t > 0.42 && t < 0.62 ? t * 90 : 0;
-  const look = clamp01((t - 0.62) / 0.04), laugh = t > 0.66 && t < 0.82 ? 1 : 0;
-  const carPx = 100 - 38 * ease((t - 0.37) / 0.08), cartPx = 100 + 38 * ease((t - 0.64) / 0.1);
+  const span = (a: number, b: number) => clamp01((sec - a) / (b - a));
+  // 0.0–1.8 s car drives in · 1.8–2.4 coughs · 2.4 bang · 3.0–4.6 carriage trots in · 4.6 look · 4.9–6.6 laugh · 6.4+ punchline holds
+  const carX = -210 + 330 * easeOut(span(0, 1.8)), drive = sec < 1.7;
+  const cough = sec > 1.8 && sec < 2.4, bang = span(2.4, 3.1), sooty = sec > 2.6 ? 1 : 0;
+  const shake = cough ? Math.sin(sec * 70) * 2.2 : bang > 0 && bang < 1 ? Math.sin(sec * 90) * 3 * (1 - bang) : 0;
+  const carSpin = ((carX + 210) / 21) * (180 / Math.PI);
+  const cartIn = span(3.0, 4.6), cartX = 720 - 330 * ease(cartIn);
+  const amp = sec < 3.0 ? 0 : cartIn < 1 ? Math.min(1, (1 - cartIn) * 3) : 0;
+  const phase = sec * 11, wheel = 330 * ease(cartIn);
+  const look = ease(span(4.6, 4.9)), laugh = sec > 4.9 && sec < 6.6 ? Math.min(1, span(4.9, 5.05) * (1 - span(6.45, 6.6))) : 0;
+  const bubble = span(4.95, 5.15), bubbleOut = span(6.5, 6.7), bubbleS = bubble < 1 ? 0.6 + 0.5 * Math.sin(bubble * Math.PI * 0.75) : 1;
+  const carPx = 100 - 38 * ease(span(2.5, 3.2)), cartPx = 100 + 38 * ease(span(4.8, 5.6));
   const pnl = notional * (carPx / 100 - 1) - notional * (cartPx / 100 - 1);
-  const fin = clamp01((t - 0.84) / 0.06);
-  const puffs = cough || (t > 0.4 && t < 0.84) ? [0, 1, 2].map((i) => { const a = ((t * 6 + i / 3) % 1); return <circle key={i} cx={carX + 2 - a * 26} cy={G - 34 - a * 26} r={4 + a * 9} fill="#9aa3ae" fillOpacity={0.55 * (1 - a)} />; }) : null;
-  const steam = t > 0.44 ? [0, 1].map((i) => { const a = ((t * 4 + i / 2) % 1); return <path key={i} d={`M${carX + 150 + Math.sin(a * 9) * 4} ${G - 52 - a * 34} q 4 -6 0 -12`} stroke="#c4cbd4" strokeWidth={3} fill="none" strokeOpacity={1 - a} />; }) : null;
+  const fin = ease(span(6.5, 7.0));
+  const puffs = cough || (sec > 2.6 && sec < 7) ? [0, 1, 2].map((i) => { const a = ((sec * 0.9 + i / 3) % 1); return <circle key={i} cx={carX + 2 - a * 26} cy={G - 34 - a * 26} r={4 + a * 9} fill="#9aa3ae" fillOpacity={0.5 * (1 - a)} />; }) : null;
+  const steam = sec > 2.9 ? [0, 1].map((i) => { const a = ((sec * 0.7 + i / 2) % 1); return <path key={i} d={`M${carX + 150 + Math.sin(a * 9) * 4} ${G - 52 - a * 34} q 4 -6 0 -12`} stroke="#c4cbd4" strokeWidth={3} fill="none" strokeOpacity={1 - a} />; }) : null;
   return (
     <Frame {...f}>
       <svg width={Wd} height={H} style={{ display: "block", fontFamily: SELL, overflow: "hidden" }}>
@@ -388,25 +398,25 @@ function Fig3Anim({ p, t = 1, ...f }: FigProps) {
         {[[40, 130, 60, 92], [110, 112, 44, 110], [160, 140, 70, 82], [430, 120, 54, 104], [490, 98, 40, 126], [536, 132, 80, 90], [620, 116, 50, 106]].map(([x, y, w, h], i) => (
           <g key={i}><rect x={x} y={y} width={w} height={h} fill="#d6e1ed" />{Array.from({ length: Math.floor(h / 22) }, (_, r) => <rect key={r} x={x + 8} y={y + 10 + r * 22} width={w - 16} height={7} fill="#e8eff6" />)}</g>
         ))}
-        {[[120 + t * 40, 46], [470 + t * 30, 64]].map(([x, y], i) => <g key={i} fill="#fff"><ellipse cx={x} cy={y} rx={34} ry={11} /><ellipse cx={x + 18} cy={y - 8} rx={20} ry={11} /></g>)}
+        {[[110 + sec * 5, 46], [460 + sec * 4, 64]].map(([x, y], i) => <g key={i} fill="#fff"><ellipse cx={x} cy={y} rx={34} ry={11} /><ellipse cx={x + 18} cy={y - 8} rx={20} ry={11} /></g>)}
         <rect y={G - 30} width={Wd} height={H - G + 30} fill="#d9dee5" />
         <rect y={G - 32} width={Wd} height={4} fill="#c3cad3" />
         {Array.from({ length: 9 }, (_, i) => <rect key={i} x={i * 80 + 10} y={G + 14} width={40} height={4} rx={2} fill="#fff" />)}
         {drive && [0, 1, 2].map((i) => <path key={i} d={`M${carX - 30 - i * 10} ${G - 30 - i * 14} h -${40 + i * 12}`} stroke="#9aa3ae" strokeWidth={2.5} strokeLinecap="round" />)}
         {puffs}
-        <g transform={`translate(${carX + shake} ${G})`}><ToonCar t={t} spin={carSpin} sooty={sooty} /></g>
+        <g transform={`translate(${carX + shake} ${G})`}><ToonCar sec={sec} spin={carSpin} sooty={sooty} /></g>
         {steam}
         {bang > 0 && bang < 1 && <g transform={`translate(${carX + 95} ${G - 50}) scale(${0.4 + bang * 1.1})`} opacity={1 - bang * 0.9}>
           {[[0, 0, 34], [-30, 10, 24], [30, 8, 26], [-14, -22, 22], [18, -24, 22]].map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r} fill="#aab2bc" stroke={INK} strokeWidth={2} />)}
         </g>}
-        <g transform={`translate(${cartX} ${G})`}><ToonCarriage t={t} phase={trot} laugh={laugh} look={look} /></g>
-        {laugh > 0 && <g transform={`translate(${cartX - 128} ${G - 178})`}>
+        <g transform={`translate(${cartX} ${G})`}><ToonCarriage sec={sec} phase={phase} amp={amp} laugh={laugh} look={look} wheel={wheel} /></g>
+        {bubble > 0 && bubbleOut < 1 && <g opacity={1 - bubbleOut} transform={`translate(${cartX - 128 + 70} ${G - 178 + 46}) scale(${bubbleS}) translate(-70 -46)`}>
           <rect width={84} height={32} rx={16} fill="#fff" stroke={INK} strokeWidth={2} /><path d="M58 31 L70 46 L66 31 Z" fill="#fff" stroke={INK} strokeWidth={2} /><rect x={59} y={28} width={8} height={5} fill="#fff" />
           <text x={42} y={21} textAnchor="middle" fontSize={14} fontWeight={700} fill={INK}>Neigh.</text>
         </g>}
         <Ticker x={12} name={p.carName || "Motor Car Co."} px={carPx} />
         <Ticker x={Wd - 180} name={p.carriageName || "Carriage Works Ltd."} px={cartPx} />
-        {fin > 0 && <g opacity={fin} transform={`translate(${Wd / 2} ${92 + (1 - fin) * 8})`}>
+        {fin > 0 && <g opacity={fin} transform={`translate(${Wd / 2} ${92 + (1 - fin) * 10})`}>
           <rect x={-176} y={-24} width={352} height={48} rx={4} fill="#fff" stroke={INK} strokeWidth={1.5} />
           <text x={0} y={-3} textAnchor="middle" fontSize={15} fontWeight={700} fill={INK}>Long the car, short the horse. Both lose.</text>
           <text x={0} y={15} textAnchor="middle" fontSize={11.5} fill={INK} style={{ fontVariantNumeric: "tabular-nums" }}>Combined P&amp;L on {usd(notional)} each side: {pnl < 0 ? "−" : "+"}${Math.abs(Math.round(pnl)).toLocaleString("en-US")}</text>

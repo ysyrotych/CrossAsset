@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeEmpirical, DEFAULT_CFG, refsFor, type EmpCfg, type Empirical, type RawSeries } from "@/lib/substack/empirical";
-import { Cover, Format, FORMULAS, NoteCard, RENDER, type Brand, type Params } from "./figures";
+import { ANIM_SECONDS, Cover, Format, FORMULAS, NoteCard, RENDER, type Brand, type Params } from "./figures";
 
 interface Field { k: string; label: string; hint?: string }
 interface FigDef { id: string; render: string; chapter: string; num: string; title: string; subtitle?: string; note?: string; kind: "hypo" | "data" | "cover" | "note" | "formula" | "image" | "anim"; params?: Params; fields?: Field[] }
@@ -136,7 +136,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
   useEffect(() => {
     if (def.kind !== "anim" || view !== "figure" || recording) return;
     let raf = 0; const t0 = performance.now();
-    const tick = (now: number) => { setAnimT(((now - t0) / 6400) % 1); raf = requestAnimationFrame(tick); };
+    const tick = (now: number) => { setAnimT(((now - t0) / (ANIM_SECONDS * 1000)) % 1); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); setAnimT(1); };
   }, [def.kind, view, recording]);
@@ -144,16 +144,22 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
     if (!figRef.current) return; setBusy("gif"); setRecording(true);
     try {
       const [{ toCanvas }, { GIFEncoder, quantize, applyPalette }] = await Promise.all([import("html-to-image"), import("gifenc")]);
-      const frames = 96, enc = GIFEncoder();
+      // 20 fps; consecutive identical frames are merged into one longer frame to keep the file small.
+      const fps = 20, frames = ANIM_SECONDS * fps, enc = GIFEncoder();
+      let pending: { index: Uint8Array; palette: number[][]; w: number; h: number; delay: number } | null = null;
+      const flush = () => { if (pending) enc.writeFrame(pending.index, pending.w, pending.h, { palette: pending.palette, delay: pending.delay }); };
       for (let i = 0; i < frames; i++) {
-        setAnimT(i / (frames - 1));
+        setAnimT(i / frames);
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const node = figRef.current.firstElementChild as HTMLElement;
-        const cv = await toCanvas(node, { pixelRatio: 1.5, backgroundColor: "#ffffff", cacheBust: i === 0 });
+        const cv = await toCanvas(node, { pixelRatio: 1.25, backgroundColor: "#ffffff", cacheBust: i === 0 });
         const { data, width, height } = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height);
-        const palette = quantize(data, 128), index = applyPalette(data, palette);
-        enc.writeFrame(index, width, height, { palette, delay: i === frames - 1 ? 2800 : 66 });
+        const palette = quantize(data, 96), index = applyPalette(data, palette), delay = 1000 / fps;
+        const same = pending && pending.w === width && pending.h === height && pending.index.length === index.length && pending.index.every((v, j) => v === index[j]) && pending.palette.length === palette.length;
+        if (same) pending!.delay += delay; else { flush(); pending = { index, palette, w: width, h: height, delay }; }
       }
+      if (pending) (pending as { delay: number }).delay += 1500;
+      flush();
       enc.finish();
       download(new Blob([enc.bytes().slice().buffer], { type: "image/gif" }), `${fileName(def)}.gif`);
       flash("GIF saved. Drag it into the Substack editor.");
