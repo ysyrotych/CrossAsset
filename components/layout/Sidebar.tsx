@@ -13,7 +13,7 @@ const NAV: { label: string; href: string; dev?: boolean }[] = [
   { label: "Watchlist",        href: "/watchlist" },
   { label: "Calendar",         href: "/calendar" },
   { label: "10K / 10Q",        href: "/10k" },
-  { label: "Backtesting",      href: "/backtesting" },
+  { label: "Graph Builder",     href: "/graphs" },
   { label: "Tournament",       href: "/tournament" },
   { label: "Research",         href: "/research" },
   { label: "Archive",          href: "/archive" },
