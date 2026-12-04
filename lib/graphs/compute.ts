@@ -110,7 +110,9 @@ Keep lines ≤ 600 points (downsample long daily series to weekly for display; c
   const code: string[] = []; let stdout = "";
   try {
     for (let turn = 0; turn < 5; turn++) {
-      res = await ai().messages.create({ model: WRITER_MODEL, max_tokens: 16000, system, messages, tools: [{ type: "code_execution_20260120", name: "code_execution" }], output_config: { effort: "medium" } });
+      // Follow-up turns must reuse the same container — a fresh one has no data.csv.
+      const container: string | undefined = (res as Anthropic.Message | null)?.container?.id ?? undefined;
+      res = await ai().messages.create({ model: WRITER_MODEL, max_tokens: 16000, system, messages, tools: [{ type: "code_execution_20260120", name: "code_execution" }], output_config: { effort: "medium" }, ...(container ? { container } : {}) });
       inTok += res.usage.input_tokens; outTok += res.usage.output_tokens;
       for (const b of res.content) {
         if (b.type === "server_tool_use") { const inp = b.input as { command?: string; code?: string; file_text?: string }; const c = inp.command ?? inp.code ?? inp.file_text; if (c) code.push(c); }
