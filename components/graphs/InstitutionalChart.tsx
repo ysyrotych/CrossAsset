@@ -30,12 +30,15 @@ function niceAxis(lo: number, hi: number, fixedLo?: number | null, fixedHi?: num
   let a = fixedLo ?? (lo < 0 ? lo - span * pad : lo), b = fixedHi ?? (hi > 0 ? hi + span * pad : hi);
   if (fixedLo == null && lo >= 0 && pad) a = 0;
   if (fixedHi == null && hi <= 0 && pad) b = 0;
-  const raw = (b - a) / 5, mag = 10 ** Math.floor(Math.log10(raw || 1));
+  const raw = (b - a) / 6, mag = 10 ** Math.floor(Math.log10(raw || 1));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw) ?? 10 * mag;
   if (fixedLo == null) a = Math.floor(a / step) * step;
   if (fixedHi == null) b = Math.ceil(b / step) * step;
   const ticks: number[] = [];
   for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9; v += step) ticks.push(+v.toFixed(10));
+  // A limit the analyst typed is always labelled; drop a round tick that would crowd it.
+  if (fixedLo != null && ticks[0] !== a) { if (ticks.length && ticks[0] - a < step * 0.45) ticks.shift(); ticks.unshift(a); }
+  if (fixedHi != null && ticks.at(-1) !== b) { if (ticks.length && b - ticks.at(-1)! < step * 0.45) ticks.pop(); ticks.push(b); }
   return { domain: [a, b] as [number, number], ticks };
 }
 const tOf = (d: string) => Date.parse(`${d}T00:00:00Z`);
