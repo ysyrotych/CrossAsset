@@ -146,7 +146,7 @@ Keep lines ≤ 600 points (downsample long daily series to weekly for display; c
   };
   const built: BuiltChart = {
     config, series: [], rows: [], stats: [], facts: result.facts.map((t, i) => ({ id: `F${i + 1}`, text: t })),
-    subtitle: result.subtitle, sourceLine: `Source: ${sources}; CrossAsset calculations. ${result.method ? `Method: ${result.method.replace(/\.$/, "")}. ` : ""}Data as of ${new Date(lastT).toISOString().slice(0, 10)}.`,
+    subtitle: result.subtitle, sourceLine: `Source: ${sources}; Yulian Syrotych calculations. ${result.method ? `Method: ${result.method.replace(/\.$/, "")}. ` : ""}Data as of ${new Date(lastT).toISOString().slice(0, 10)}.`,
     recessions: [], xKind: "time", refLines: [], warnings, analysis: result, code,
   };
   return { built, usage, code, warnings };

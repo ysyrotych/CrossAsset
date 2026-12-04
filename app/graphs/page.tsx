@@ -6,6 +6,7 @@ import ExcelChart, { type ExcelDesign, type ExcelType } from "@/components/graph
 import FlowDiagram, { type FlowEditor, type FlowLabelMode, type FlowSel } from "@/components/graphs/FlowDiagram";
 import { arrange, layoutFlow, type Positions } from "@/lib/graphs/layout";
 import { EXCEL_COLOR_MODES, EXCEL_LOOKS, EXCEL_THEMES, STYLES, excelPalette, type ExcelColorMode } from "@/lib/graphs/styles";
+import SubstackStudio from "@/components/substack/SubstackStudio";
 import { copyPNG, exportAnalysisCode, exportAnalysisCSV, exportAnalysisXLSX, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
   Branding, BuiltChart, ChartConfig, ChartElement, ChartType, Commentary, CustomDataset, FlowEdge, FlowKind, FlowNode, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
@@ -14,7 +15,7 @@ import type {
 // ── Shared bits ──────────────────────────────────────────────────────────────
 
 interface Usage { model: string; input: number; output: number; usd: number }
-type Tab = "studio" | "excel" | "flows";
+type Tab = "studio" | "excel" | "flows" | "substack";
 interface ChatMsg { role: "user" | "ai"; text: string; answer?: string; changes?: string[]; warnings?: string[]; edited?: boolean }
 
 const RANGES: Range[] = ["6M", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"];
@@ -1357,12 +1358,13 @@ export default function GraphBuilderPage() {
               </div>
             )}
           </div>
-          <Seg value={tab} onChange={setTab} options={[{ id: "studio", label: "AI Chart Studio" }, { id: "excel", label: "Excel Charts" }, { id: "flows", label: "Logic Maps" }]} />
+          <Seg value={tab} onChange={setTab} options={[{ id: "studio", label: "AI Chart Studio" }, { id: "excel", label: "Excel Charts" }, { id: "flows", label: "Logic Maps" }, { id: "substack", label: "Substack Studio" }]} />
         </div>
       </header>
       <div className={tab === "studio" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} /></div>
       <div className={tab === "excel" ? "" : "hidden"}><ExcelTab custom={custom} setCustom={setCustom} /></div>
       <div className={tab === "flows" ? "" : "hidden"}><FlowsTab branding={branding} addUsage={addUsage} active={tab === "flows"} /></div>
+      <div className={tab === "substack" ? "" : "hidden"}><SubstackStudio branding={branding} active={tab === "substack"} /></div>
     </div>
   );
 }
