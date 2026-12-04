@@ -108,17 +108,44 @@ async function fetchRaw(source: Source, code: string, start: number, custom?: Cu
 
 export interface SearchHit { source: Source; code: string; label: string; detail: string }
 
+type YQuote = { symbol: string; shortname?: string; longname?: string; quoteType?: string; exchDisp?: string };
+const ysearch = (q: string) => fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0`, { headers: UA, cache: "no-store" })
+  .then((r) => r.json() as Promise<{ quotes?: YQuote[] }>).then((j) => j.quotes ?? []).catch(() => [] as YQuote[]);
+
+// Rank so the obvious instrument wins: the common stock for a company, the index for "index", never single-stock futures.
 export async function searchSeries(q: string): Promise<SearchHit[]> {
   const out: SearchHit[] = [];
+  const clean = q.replace(/\b(stock|stocks|share|shares|price|prices|equity|ticker|inc\.?|corp\.?|plc|ltd|the|of|chart|performance|platforms?)\b/gi, " ").replace(/\s+/g, " ").trim() || q;
+  const tickers = [...new Set((q.match(/\b[A-Z]{1,5}(?:[.\-][A-Z]{1,2})?\b/g) ?? []).filter((t) => !["THE", "ETF", "USD", "INC", "AND", "VS", "S", "P"].includes(t)))];
+  const wantsFuture = /future|commodit|crude|oil|gold|copper|wheat|corn/i.test(q);
+  const wantsIndex = /\bindex\b|^\^/i.test(q);
   const [y, f] = await Promise.allSettled([
-    fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=8&newsCount=0`, { headers: UA, cache: "no-store" })
-      .then((r) => r.json() as Promise<{ quotes?: { symbol: string; shortname?: string; longname?: string; quoteType?: string; exchDisp?: string }[] }>),
+    Promise.all([ysearch(clean), ...tickers.slice(0, 3).map(ysearch)]).then((lists) => {
+      const seen = new Set<string>(); const quotes: YQuote[] = [];
+      for (const l of lists) for (const x of l) if (x.symbol && !seen.has(x.symbol)) { seen.add(x.symbol); quotes.push(x); }
+      const score = (x: YQuote) => {
+        const name = `${x.longname ?? ""} ${x.shortname ?? ""}`;
+        let s = 0;
+        if (tickers.includes(x.symbol)) s += 100;
+        if (x.quoteType === "EQUITY") s += 20;
+        if (x.quoteType === "INDEX") s += wantsIndex ? 40 : 12;
+        if (x.quoteType === "ETF") s += 14;
+        if (x.quoteType === "CURRENCY" || x.quoteType === "CRYPTOCURRENCY") s += 10;
+        if (x.quoteType === "FUTURE") s += wantsFuture ? 25 : -30;
+        if (/single stock futures?/i.test(name)) s -= 200;
+        if (/[.\-]/.test(x.symbol) && x.quoteType === "EQUITY") s -= 12;      // foreign line of a US name
+        if (/nasdaq|nyse/i.test(x.exchDisp ?? "")) s += 6;
+        if (clean && name.toLowerCase().includes(clean.toLowerCase())) s += 8;
+        return s;
+      };
+      return { quotes: quotes.map((x) => ({ x, s: score(x) })).filter((o) => o.s > -100).sort((a, b) => b.s - a.s).map((o) => o.x) };
+    }),
     process.env.FRED_API_KEY
       ? fetch(`https://api.stlouisfed.org/fred/series/search?search_text=${encodeURIComponent(q)}&api_key=${process.env.FRED_API_KEY}&file_type=json&limit=6&order_by=popularity`, { cache: "no-store" })
           .then((r) => r.json() as Promise<{ seriess?: { id: string; title: string; frequency_short: string; units_short: string }[] }>)
       : Promise.resolve({ seriess: [] }),
   ]);
-  if (y.status === "fulfilled") for (const qt of y.value.quotes ?? []) {
+  if (y.status === "fulfilled") for (const qt of y.value.quotes.slice(0, 8)) {
     if (!qt.symbol || !["INDEX", "ETF", "EQUITY", "FUTURE", "CURRENCY", "CRYPTOCURRENCY", "MUTUALFUND"].includes(qt.quoteType ?? "")) continue;
     out.push({ source: "Yahoo", code: qt.symbol, label: qt.longname ?? qt.shortname ?? qt.symbol, detail: `${qt.quoteType} · ${qt.exchDisp ?? ""}` });
   }

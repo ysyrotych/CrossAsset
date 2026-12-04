@@ -100,7 +100,7 @@ export async function plan(idea: string, custom: CustomDataset[], customOnly: bo
   const system = `You are the head of a sell-side research charting desk. You turn an analyst's idea into 3–4 distinct, publication-grade chart proposals backed by real data.
 ${CRAFT}
 Rules:
-- Use ONLY refs from the AVAILABLE SERIES list${customOnly ? " (custom uploads only — do not use any other source)" : ', or "search:<query>" when the idea needs something not listed'}.
+- Use ONLY refs from the AVAILABLE SERIES list${customOnly ? " (custom uploads only — do not use any other source)" : ', or "search:<query>" when the idea needs something not listed (single stocks: just the ticker, e.g. "search:NVDA")'}.
 - Proposals must be genuinely different angles (e.g. headline comparison, relative ratio, risk/drawdown, macro driver, league table).
 - Choose a range that fits the question (default 10Y for structural stories, 1Y–3Y for recent moves).
 - When the idea is about "what happens after X", include an event-study (analog) proposal; when it asks if a level is "extreme/cheap/stretched", include a z-score or bands view; when one series plausibly leads another, include a shifted lead/lag view.
@@ -123,7 +123,7 @@ export async function toConfig(out: ChartOut, custom: CustomDataset[]): Promise<
     if (code.toUpperCase() === "USREC") { out.recessions = true; continue; } // shading, not a line
     if (prefix === "search") {
       const hits = await searchSeries(code);
-      const hit = hits.find((h) => h.source === "Yahoo" && /INDEX/.test(h.detail)) ?? hits.find((h) => h.source === "Yahoo" && /ETF/.test(h.detail)) ?? hits[0];
+      const hit = hits.find((h) => h.source === "Yahoo") ?? hits[0];   // searchSeries already ranks the obvious instrument first
       if (!hit) { warnings.push(`No data found for "${code}".`); continue; }
       warnings.push(`"${code}" matched to ${hit.label} (${hit.code}).`);
       series.push({ id, source: hit.source, code: hit.code, label: s.label || hit.label, axis: s.axis, render: s.render, hidden: s.hidden, invert: s.invert, shift: s.shift ? Math.max(-24, Math.min(24, s.shift)) : undefined });
@@ -236,7 +236,8 @@ You can (a) answer questions about what the chart shows, grounded only in the FA
 Resolve references using the CONVERSATION ("it", "that one", "the second series", "undo the yen", "go back to 10 years"). Keep every part of the spec the user did not ask to change — series order, labels, axes, colours-by-order, transform, window.
 ${CRAFT}
 Editing rules:
-- Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else (single stocks, other countries' indices).
+- Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else. For single stocks write just the ticker, e.g. "search:NBIS", "search:CRWV", "search:META"; for indices the index name, e.g. "search:Hang Seng index".
+- "Never more than 4 series" is a style default, not a hard limit: if the analyst explicitly asks to add a fifth, add it (up to 6) and mention it may be busy — never silently drop something they did not ask to remove.
 - Adding a non-US market to a USD comparison: keep currency USD. Mixing a price with a yield: put the yield on the right axis, never rebase it.
 - If a request cannot be done with market/FRED data (e.g. earnings estimates, fund flows, positioning), say so in reply and propose the closest proxy that exists; do not invent tickers.
 EVENT LIBRARY for event studies (use these exact dates when relevant):
