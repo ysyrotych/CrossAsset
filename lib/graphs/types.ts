@@ -37,6 +37,11 @@ export interface ChartOptions {
   legend: "top" | "bottom" | "none";
   gridlines: boolean;
   bands?: boolean;       // historical mean ±1σ/±2σ reference lines
+  // Value-axis limits in displayed units (e.g. -30 for −30%); null/undefined = auto. For rankings this is the bar axis.
+  axisMin?: number | null;
+  axisMax?: number | null;
+  axisMinR?: number | null;
+  axisMaxR?: number | null;
 }
 
 export interface Annotation { date: string; label: string }

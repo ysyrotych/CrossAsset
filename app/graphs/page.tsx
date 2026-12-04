@@ -215,6 +215,29 @@ function SeriesSearch({ onPick, custom }: { onPick: (h: Hit) => void; custom: Cu
   );
 }
 
+// ── Axis limits: blank = auto; committed on blur/Enter so typing "-3" doesn't redraw at "-" ──
+function AxisLimits({ label: name, min, max, onChange }: { label: string; min?: number | null; max?: number | null; onChange: (min: number | null, max: number | null) => void }) {
+  const [lo, setLo] = useState(min == null ? "" : String(min));
+  const [hi, setHi] = useState(max == null ? "" : String(max));
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setLo(min == null ? "" : String(min)); setHi(max == null ? "" : String(max)); }, [min, max]);
+  const commit = () => {
+    const a = lo.trim() === "" || isNaN(+lo) ? null : +lo, b = hi.trim() === "" || isNaN(+hi) ? null : +hi;
+    if (a != null && b != null && a >= b) return;
+    if (a !== (min ?? null) || b !== (max ?? null)) onChange(a, b);
+  };
+  const f = "h-7 w-14 rounded-md border border-[#e5e7eb] px-1.5 text-[12px] tabular-nums outline-none focus:border-[#2f6fde]";
+  return (
+    <span className="inline-flex items-center gap-1 text-[12px] text-[#6b7280]" title="Leave blank for automatic. Use the axis units, e.g. -30 for −30%.">
+      {name}
+      <input className={f} value={lo} placeholder="auto" onChange={(e) => setLo(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      <span>to</span>
+      <input className={f} value={hi} placeholder="auto" onChange={(e) => setHi(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      {(min != null || max != null) && <button onClick={() => onChange(null, null)} className="text-[11px] text-[#2f6fde] hover:underline">auto</button>}
+    </span>
+  );
+}
+
 // ── "Add to chart" — reference lines, events, shading, notes, overlays, series ──
 
 type AddKind = "series" | "derived" | "hline" | "vline" | "shade" | "note" | "callout" | "ma" | "trend" | "avg";
@@ -566,6 +589,14 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
                 {cfg.options.endLabels && <Seg size="xs" value={endLabelMode} options={[{ id: "value", label: "Value" }, { id: "name", label: "Name, value" }]} onChange={setEndLabelMode} />}
                 <Toggle on={cfg.options.logScale} onChange={(v) => setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, logScale: v } } })}>Log</Toggle>
                 {(cfg.chartType === "line" || cfg.chartType === "area") && <Toggle on={!!cfg.options.bands} onChange={(v) => rebuild({ options: { ...cfg.options, bands: v } })}>±σ bands</Toggle>}
+                {cfg.chartType !== "scatter" && (
+                  <AxisLimits label={cfg.chartType === "snapshot" ? "Bar axis" : "Y axis"} min={cfg.options.axisMin} max={cfg.options.axisMax}
+                    onChange={(axisMin, axisMax) => { setUndoStack((u) => [...u.slice(-19), { built, commentary, headline }]); setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, axisMin, axisMax } } }); }} />
+                )}
+                {cfg.chartType !== "snapshot" && cfg.chartType !== "scatter" && built.series.some((x) => x.axis === "right" && x.points.length) && built.series.some((x) => x.axis === "left" && x.points.length) && (
+                  <AxisLimits label="RHS" min={cfg.options.axisMinR} max={cfg.options.axisMaxR}
+                    onChange={(axisMinR, axisMaxR) => { setUndoStack((u) => [...u.slice(-19), { built, commentary, headline }]); setBuilt({ ...built, config: { ...cfg, options: { ...cfg.options, axisMinR, axisMaxR } } }); }} />
+                )}
                 {undoStack.length > 0 && <button onClick={undo} disabled={!!busy} className="text-[12px] text-[#2f6fde] hover:underline disabled:opacity-40">↶ Undo</button>}
               </div>
               {busy && <Spinner text={busy} />}

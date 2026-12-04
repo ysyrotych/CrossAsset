@@ -67,6 +67,9 @@ const ChartZ = z.object({
   bands: z.boolean().describe("Draw historical average and ±1σ/±2σ lines (valuation-style 'is this extreme?' charts)"),
   events: z.array(z.object({ date: z.string().describe("YYYY-MM-DD"), label: z.string().describe("≤ 3 words, e.g. 'Sep 2024'") })).describe("analog only: 3–8 event dates from the EVENT LIBRARY or well-known dates; [] otherwise"),
   eventWindow: z.number().int().describe("analog only: months after each event to show (3–36); 0 otherwise"),
+  axis: z.object({
+    min: z.number().nullable(), max: z.number().nullable(), rightMin: z.number().nullable(), rightMax: z.number().nullable(),
+  }).describe("Value-axis limits in the units shown on the axis (percent as plain numbers: −30 means −30%). For rankings (snapshot) min/max set the bar axis. null = automatic. Set only when the analyst asks to extend, fix, zoom or start the scale somewhere; otherwise keep the current values."),
 });
 type ChartOut = z.infer<typeof ChartZ>;
 
@@ -161,6 +164,7 @@ export function fromConfig(c: ChartConfig): ChartOut {
     series: c.series.map((s) => ({ ref: `${s.source}:${s.code}`, label: s.label, axis: s.axis, render: s.render ?? "line", hidden: !!s.hidden, invert: !!s.invert, shift: s.shift ?? 0 })),
     derived: c.derived.map((d) => ({ label: d.label, op: d.op, window: d.window ?? 0, a: idx.get(d.a) ?? 0, b: idx.get(d.b) ?? 0, axis: d.axis })),
     bands: !!c.options.bands, events: c.events ?? [], eventWindow: c.eventWindow ?? 0,
+    axis: { min: c.options.axisMin ?? null, max: c.options.axisMax ?? null, rightMin: c.options.axisMinR ?? null, rightMax: c.options.axisMaxR ?? null },
   };
 }
 
@@ -239,6 +243,7 @@ Editing rules:
 - Use ONLY refs already in the chart, refs from the AVAILABLE SERIES list, Custom:<name> for uploads, or "search:<query>" for anything else. For single stocks write just the ticker, e.g. "search:NBIS", "search:CRWV", "search:META"; for indices the index name, e.g. "search:Hang Seng index".
 - "Never more than 4 series" is a style default, not a hard limit: if the analyst explicitly asks to add a fifth, add it (up to 6) and mention it may be busy — never silently drop something they did not ask to remove.
 - Adding a non-US market to a USD comparison: keep currency USD. Mixing a price with a yield: put the yield on the right axis, never rebase it.
+- Axis scale requests ("extend the axis to −30%", "start the y-axis at 0", "cap it at 50", "zoom in") are edits: set chart.axis min/max in the axis's displayed units and leave everything else unchanged. "Reset/auto axis" = null.
 - If a request cannot be done with market/FRED data (e.g. earnings estimates, fund flows, positioning), say so in reply and propose the closest proxy that exists; do not invent tickers.
 EVENT LIBRARY for event studies (use these exact dates when relevant):
 ${eventCatalogText()}`;
@@ -268,8 +273,10 @@ ${cands.map(catalogLine).join("\n")}${custom.length ? `\n${custom.map((d) => `Cu
   if (intent !== "answer") {
     const r = await toConfig(data.chart, custom);
     next = r.config; warnings = r.warnings;
+    const ax = data.chart.axis;
     next.options = { ...config.options, recessions: data.chart.recessions, bands: data.chart.bands,
-      endLabels: next.chartType === "analog" || next.chartType === "seasonal" ? false : config.options.endLabels };
+      endLabels: next.chartType === "analog" || next.chartType === "seasonal" ? false : config.options.endLabels,
+      axisMin: ax?.min ?? null, axisMax: ax?.max ?? null, axisMinR: ax?.rightMin ?? null, axisMaxR: ax?.rightMax ?? null };
   }
   return { config: next, intent, reply: data.reply, answer: data.answer.trim(), headline: data.headline.trim(), annotations: data.annotations,
     suggestions: data.suggestions.slice(0, 3), warnings, usage };
@@ -298,6 +305,9 @@ export function describeChange(a: ChartConfig, b: ChartConfig): string[] {
   }
   if (!!a.options.recessions !== !!b.options.recessions) out.push(b.options.recessions ? "Recession shading" : "No shading");
   if (!!a.options.bands !== !!b.options.bands) out.push(b.options.bands ? "±σ bands" : "No bands");
+  const axTxt = (lo?: number | null, hi?: number | null) => (lo == null && hi == null ? "auto" : `${lo ?? "auto"} to ${hi ?? "auto"}`);
+  if ((a.options.axisMin ?? null) !== (b.options.axisMin ?? null) || (a.options.axisMax ?? null) !== (b.options.axisMax ?? null)) out.push(`Axis: ${axTxt(b.options.axisMin, b.options.axisMax)}`);
+  if ((a.options.axisMinR ?? null) !== (b.options.axisMinR ?? null) || (a.options.axisMaxR ?? null) !== (b.options.axisMaxR ?? null)) out.push(`Right axis: ${axTxt(b.options.axisMinR, b.options.axisMaxR)}`);
   return out.slice(0, 6);
 }
 

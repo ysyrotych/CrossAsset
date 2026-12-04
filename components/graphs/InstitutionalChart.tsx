@@ -24,6 +24,20 @@ export interface ExhibitProps {
 }
 
 const dayMs = 864e5;
+// Round axis bounds/ticks to 1-2-2.5-5 steps; `pad` leaves room beyond the data (for bar value labels).
+function niceAxis(lo: number, hi: number, fixedLo?: number | null, fixedHi?: number | null, pad = 0) {
+  const span = (hi - lo) || Math.abs(hi) || 1;
+  let a = fixedLo ?? (lo < 0 ? lo - span * pad : lo), b = fixedHi ?? (hi > 0 ? hi + span * pad : hi);
+  if (fixedLo == null && lo >= 0 && pad) a = 0;
+  if (fixedHi == null && hi <= 0 && pad) b = 0;
+  const raw = (b - a) / 5, mag = 10 ** Math.floor(Math.log10(raw || 1));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw) ?? 10 * mag;
+  if (fixedLo == null) a = Math.floor(a / step) * step;
+  if (fixedHi == null) b = Math.ceil(b / step) * step;
+  const ticks: number[] = [];
+  for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9; v += step) ticks.push(+v.toFixed(10));
+  return { domain: [a, b] as [number, number], ticks };
+}
 const tOf = (d: string) => Date.parse(`${d}T00:00:00Z`);
 // Time-based trailing mean so the window means the same thing for daily, weekly or monthly data.
 function movingAvg(rows: Record<string, number | null>[], id: string, months: number) {
@@ -208,9 +222,11 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
         <XAxis dataKey="t" type="number" scale={xKind === "time" ? "time" : "linear"} domain={[tMin, tMax]} ticks={ticks} tickFormatter={fmt}
           tick={axisTick} tickLine={false} axisLine={{ stroke: st.axis, strokeWidth: 1 }} minTickGap={8} />
         <YAxis yAxisId="left" hide={!hasLeft} orientation="left" tick={axisTick} tickLine={false} axisLine={false} width={52}
-          tickFormatter={(v) => fmtValue(v, leftUnit)} scale={logOk ? "log" : "auto"} domain={logOk ? ["auto", "auto"] : ["auto", "auto"]} allowDataOverflow={false} />
+          tickFormatter={(v) => fmtValue(v, leftUnit)} scale={logOk ? "log" : "auto"}
+          domain={[cfg.options.axisMin ?? "auto", cfg.options.axisMax ?? "auto"]} allowDataOverflow={cfg.options.axisMin != null || cfg.options.axisMax != null} />
         <YAxis yAxisId="right" hide={!hasRight} orientation="right" tick={axisTick} tickLine={false} axisLine={false} width={52}
-          tickFormatter={(v) => fmtValue(v, rightUnit)} domain={["auto", "auto"]} reversed={invertedRight} />
+          tickFormatter={(v) => fmtValue(v, rightUnit)} domain={[cfg.options.axisMinR ?? "auto", cfg.options.axisMaxR ?? "auto"]}
+          allowDataOverflow={cfg.options.axisMinR != null || cfg.options.axisMaxR != null} reversed={invertedRight} />
         {built.band && <Area dataKey={(r: Record<string, number | null>) => (r.lo != null && r.hi != null ? [r.lo, r.hi] : null)} yAxisId="left"
           stroke="none" fill={st.palette[1] ?? "#94a3b8"} fillOpacity={0.14} isAnimationActive={false} name={built.band.label} />}
         {refLines}
@@ -239,15 +255,24 @@ const InstitutionalChart = forwardRef<HTMLDivElement, ExhibitProps>(function Ins
   function snapshotChart() {
     const data = built.snapshot ?? [];
     const metricUnit = cfg.snapshotMetric === "latest" ? visible[0]?.unit ?? "" : "%";
+    const vals = data.map((d) => d.value);
+    const ax = niceAxis(Math.min(0, ...vals), Math.max(0, ...vals), cfg.options.axisMin, cfg.options.axisMax, 0.14);
+    const labelW = Math.min(220, Math.max(90, ...data.map((d) => d.label.length * 6.6 + 14)));
     return (
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 56, left: 8, bottom: 0 }} barCategoryGap="28%">
         {cfg.options.gridlines && <CartesianGrid stroke={st.grid} horizontal={false} />}
-        <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v) => fmtValue(v, metricUnit)} />
-        <YAxis type="category" dataKey="label" tick={{ ...axisTick, fill: st.text }} tickLine={false} axisLine={{ stroke: st.axis }} width={150} />
+        <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v) => fmtValue(v, metricUnit)} domain={ax.domain} ticks={ax.ticks} allowDataOverflow />
+        <YAxis type="category" dataKey="label" tick={{ ...axisTick, fill: st.text }} tickLine={false} axisLine={false} width={labelW} />
         <ReferenceLine x={0} stroke={st.axis} />
         <Bar dataKey="value" isAnimationActive={false} radius={[0, 2, 2, 0]}>
           {data.map((d) => <Cell key={d.id} fill={d.value >= 0 ? st.palette[0] : st.palette[4] ?? "#c4433b"} />)}
-          <LabelList dataKey="value" position="right" formatter={(v: unknown) => fmtValue(Number(v), metricUnit)} style={{ fontSize: 11, fill: st.text, fontWeight: 600, fontFamily: st.font }} />
+          <LabelList dataKey="value" content={(p) => {
+            const { x, y, width, height: h, value } = p as { x?: number; y?: number; width?: number; height?: number; value?: number };
+            if (x == null || y == null || value == null) return null;
+            const neg = Number(value) < 0, end = Number(x) + Number(width ?? 0);   // recharts gives negative widths for negative bars
+            return <text x={neg ? Math.min(Number(x), end) - 5 : Math.max(Number(x), end) + 5} y={Number(y) + Number(h ?? 0) / 2 + 4} textAnchor={neg ? "end" : "start"}
+              fontSize={11} fontWeight={600} fill={st.text} fontFamily={st.font}>{fmtValue(Number(value), metricUnit)}</text>;
+          }} />
         </Bar>
       </BarChart>
     );

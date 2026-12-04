@@ -55,7 +55,7 @@ const colL = (i: number) => { let s = ""; i += 1; while (i > 0) { const m = (i -
 export interface XlLook { bg: string; text: string; gridColor: string; grid: "none" | "major" | "majorMinor" | "dashed"; lineW: number; markers: "none" | "solid" | "hollow"; labels: "none" | "last" | "all" }
 const H = (c: string) => c.replace("#", "").toUpperCase();
 
-function chartXml(title: string, type: ExcelType, cols: { name: string; col: string; axis: "left" | "right" }[], n: number, colors: string[], timeAxis = true, look?: XlLook) {
+function chartXml(title: string, type: ExcelType, cols: { name: string; col: string; axis: "left" | "right" }[], n: number, colors: string[], timeAxis = true, look?: XlLook, lim: { l?: [number | null | undefined, number | null | undefined]; r?: [number | null | undefined, number | null | undefined] } = {}) {
   const last = n + 1;
   const LK: XlLook = look ?? { bg: "#FFFFFF", text: "#595959", gridColor: "#D9D9D9", grid: "major", lineW: 3, markers: "none", labels: "none" };
   const TXT = H(LK.text), BG = H(LK.bg), GRID = H(LK.gridColor);
@@ -76,7 +76,8 @@ function chartXml(title: string, type: ExcelType, cols: { name: string; col: str
   const dateAx = (id: number, cross: number, del = 0) => !timeAxis
     ? `<c:catAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="${Math.max(1, Math.round(n / 8))}"/><c:noMultiLvlLbl val="0"/></c:catAx>`
     : `<c:dateAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="${del}"/><c:axPos val="b"/><c:numFmt formatCode="mmm-yy" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblOffset val="100"/><c:baseTimeUnit val="days"/></c:dateAx>`;
-  const valAx = (id: number, cross: number, pos: "l" | "r" | "b", withGrid: boolean, crosses = "autoZero") => `<c:valAx><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${withGrid ? grid : ""}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="${crosses}"/><c:crossBetween val="between"/></c:valAx>`;
+  const scal = (id: number) => { const [lo, hi] = (id === 444 ? lim.r : id === 222 ? lim.l : undefined) ?? []; return `<c:scaling><c:orientation val="minMax"/>${hi != null ? `<c:max val="${hi}"/>` : ""}${lo != null ? `<c:min val="${lo}"/>` : ""}</c:scaling>`; };
+  const valAx = (id: number, cross: number, pos: "l" | "r" | "b", withGrid: boolean, crosses = "autoZero") => `<c:valAx><c:axId val="${id}"/>${scal(id)}<c:delete val="0"/><c:axPos val="${pos}"/>${withGrid ? grid : ""}<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${txPr}<c:crossAx val="${cross}"/><c:crosses val="${crosses}"/><c:crossBetween val="between"/></c:valAx>`;
 
   let plot = "";
   if (type === "scatter" && cols.length >= 2) {
@@ -152,7 +153,8 @@ export function buildWorkbook(built: BuiltChart, opts: { title: string; type: Ex
   files["xl/drawings/drawing1.xml"] = strToU8(DRAWING);
   files["xl/drawings/_rels/drawing1.xml.rels"] = strToU8(REL("../charts/chart1.xml", "chart"));
   const cols = vs.map((s, j) => ({ name: s.label, col: colL(j + 1), axis: s.axis }));
-  files["xl/charts/chart1.xml"] = strToU8(chartXml(opts.title, opts.type, cols, rows.length, opts.colors ?? EXCEL.palette, !built.xKind || built.xKind === "time", opts.look));
+  files["xl/charts/chart1.xml"] = strToU8(chartXml(opts.title, opts.type, cols, rows.length, opts.colors ?? EXCEL.palette, !built.xKind || built.xKind === "time", opts.look,
+    { l: [built.config.options.axisMin, built.config.options.axisMax], r: [built.config.options.axisMinR, built.config.options.axisMaxR] }));
   let ct = strFromU8(files["[Content_Types].xml"]);
   ct = ct.replace("</Types>", '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>');
   files["[Content_Types].xml"] = strToU8(ct);
