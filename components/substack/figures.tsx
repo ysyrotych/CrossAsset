@@ -17,7 +17,7 @@ export const W = 728;
 /** Notes format: the feed shows images ~475px wide, so type is enlarged and plots made taller. */
 export const Format = createContext<{ k: number; tall: number }>({ k: 1, tall: 1 });
 export const C = {
-  navy: "#0d2747", navy2: "#1e4573", blue: "#2f63a3", sky: "#9ab9df", gold: "#9aa0a8", teal: "#5d8fc9", burgundy: "#0d2747",
+  navy: "#1f3864", navy2: "#2f4f86", blue: "#3d5f99", sky: "#b4c1d1", gold: "#9aa0a8", teal: "#6d8bb3", burgundy: "#1f3864",
   gray: "#c4c8ce", grid: "#e6e8eb", sub: "#141414", muted: "#6b6f76", axis: "#8a9099", paper: "#ffffff", tint: "#f4f6f9", ink: "#141414",
 };
 export const FONT = STYLES.crossasset.font;
@@ -46,14 +46,15 @@ export function TeX({ src, display = false, size }: { src: string; display?: boo
 export function Frame({ num: n, title, subtitle, note, source, brand, children }: { num: string; title: string; subtitle: string; note?: string; source?: string; brand: Brand; children: ReactNode }) {
   const { k } = useContext(Format);
   const calc = `${brand.author?.trim() || "Yulian Syrotych"} calculations`;
-  const src = (source ?? `Source: CALC (hypothetical inputs).`).replace("CALC", calc);
+  const src = ((source ?? `Source: CALC (hypothetical inputs).`).replace("CALC", calc).match(/^.*?\.(?=\s|$)/)?.[0]) ?? "";
+  void note;
   return (
     <div style={{ width: W, background: C.paper, padding: "24px 32px 16px", fontFamily: SELL, color: C.ink, boxSizing: "border-box" }}>
       <div style={{ fontSize: 18 * k, fontWeight: 700, lineHeight: 1.3, color: C.ink, letterSpacing: "-0.005em" }}>{title}</div>
       {subtitle && <div style={{ fontSize: 12.5 * k, color: C.ink, marginTop: 4, lineHeight: 1.45 }}>{subtitle}</div>}
       <div style={{ marginTop: 16 }}>{children}</div>
-      <div style={{ borderTop: `1px solid ${C.gray}`, marginTop: 14, paddingTop: 7, display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, fontSize: 10 * k, color: C.muted, lineHeight: 1.5 }}>
-        <div style={{ maxWidth: 500 }}>{note && <div>{note}</div>}{src && <div>{n && <span>Exhibit {n}. </span>}{src}</div>}</div>
+      <div style={{ borderTop: `1px solid ${C.gray}`, marginTop: 14, paddingTop: 7, display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, fontSize: 10 * k, color: C.ink, lineHeight: 1.5 }}>
+        <div style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n && <span>Exhibit {n}. </span>}{src}</div>
         {brand.show && (
           <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
             {brand.showLogo && <span style={{ display: "inline-flex", width: 18, height: 18, alignItems: "center", justifyContent: "center", overflow: "visible" }}><span style={{ transform: "scale(0.6)", display: "inline-flex" }}><CrossAssetLogo variant="mark" color="dark" /></span></span>}
@@ -131,8 +132,8 @@ function arc(cx: number, cy: number, r0: number, r1: number, a0: number, a1: num
   const [x0, y0] = p(r1, a0), [x1, y1] = p(r1, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0);
   return `M${x0},${y0}A${r1},${r1} 0 ${L} 1 ${x1},${y1}L${x2},${y2}A${r0},${r0} 0 ${L} 0 ${x3},${y3}Z`;
 }
-const TECH_SHADES = ["#0b2f5b", "#1d5594", "#3a7cc3", "#76a7dc", "#b4cfee"];
-const DONUT_CROSS = ["#0b2f5b", "#2a8a8c", "#86b4a0", "#8d86bd", "#a7aeb8"];
+const TECH_SHADES = ["#1f3864", "#2f5291", "#4f72a8", "#86a0c3", "#bfcbdb"];
+const DONUT_CROSS = ["#1f3864", "#2a8a8c", "#86b4a0", "#8d86bd", "#a7aeb8"];
 function Donut({ title, names, subs, colors }: { title: string; names: string[]; subs: string[]; colors: string[] }) {
   const n = names.length, cx = 150, cy = 128, gap = 0.022;
   return (
@@ -376,7 +377,7 @@ function Fig3Anim({ p, t = 1, ...f }: FigProps) {
   const Wd = W - 64, H = 300, G = 262, sec = t * ANIM_SECONDS;
   const notional = num(p, "notional", 10000);
   const span = (a: number, b: number) => clamp01((sec - a) / (b - a));
-  // 0.0–1.8 s car drives in · 1.8–2.4 coughs · 2.4 bang · 3.0–4.6 carriage trots in · 4.6 look · 4.9–6.6 laugh · 6.4+ punchline holds
+  // 0–1.8 s car drives in, 1.8–2.4 coughs, 2.4 bang, 3.0–4.6 carriage trots in, 5.4 punchline, 7.0 horse turns and says "Nah." (held to the end)
   const carX = -210 + 330 * easeOut(span(0, 1.8)), drive = sec < 1.7;
   const cough = sec > 1.8 && sec < 2.4, bang = span(2.4, 3.1), sooty = sec > 2.6 ? 1 : 0;
   const shake = cough ? Math.sin(sec * 70) * 2.2 : bang > 0 && bang < 1 ? Math.sin(sec * 90) * 3 * (1 - bang) : 0;
@@ -384,11 +385,11 @@ function Fig3Anim({ p, t = 1, ...f }: FigProps) {
   const cartIn = span(3.0, 4.6), cartX = 720 - 330 * ease(cartIn);
   const amp = sec < 3.0 ? 0 : cartIn < 1 ? Math.min(1, (1 - cartIn) * 3) : 0;
   const phase = sec * 11, wheel = 330 * ease(cartIn);
-  const look = ease(span(4.6, 4.9)), laugh = sec > 4.9 && sec < 6.6 ? Math.min(1, span(4.9, 5.05) * (1 - span(6.45, 6.6))) : 0;
-  const bubble = span(4.95, 5.15), bubbleOut = span(6.5, 6.7), bubbleS = bubble < 1 ? 0.6 + 0.5 * Math.sin(bubble * Math.PI * 0.75) : 1;
+  const look = ease(span(6.9, 7.2)), laugh = sec > 7.2 && sec < 8.6 ? Math.min(1, span(7.2, 7.35) * (1 - span(8.45, 8.6))) : 0;
+  const bubble = span(7.25, 7.45), bubbleOut = 0, bubbleS = bubble < 1 ? 0.6 + 0.5 * Math.sin(bubble * Math.PI * 0.75) : 1;
   const carPx = 100 - 38 * ease(span(2.5, 3.2)), cartPx = 100 + 38 * ease(span(4.8, 5.6));
   const pnl = notional * (carPx / 100 - 1) - notional * (cartPx / 100 - 1);
-  const fin = ease(span(6.5, 7.0));
+  const fin = ease(span(5.5, 6.0));
   const puffs = cough || (sec > 2.6 && sec < 7) ? [0, 1, 2].map((i) => { const a = ((sec * 0.9 + i / 3) % 1); return <circle key={i} cx={carX + 2 - a * 26} cy={G - 34 - a * 26} r={4 + a * 9} fill="#9aa3ae" fillOpacity={0.5 * (1 - a)} />; }) : null;
   const steam = sec > 2.9 ? [0, 1].map((i) => { const a = ((sec * 0.7 + i / 2) % 1); return <path key={i} d={`M${carX + 150 + Math.sin(a * 9) * 4} ${G - 52 - a * 34} q 4 -6 0 -12`} stroke="#c4cbd4" strokeWidth={3} fill="none" strokeOpacity={1 - a} />; }) : null;
   return (
@@ -410,13 +411,13 @@ function Fig3Anim({ p, t = 1, ...f }: FigProps) {
           {[[0, 0, 34], [-30, 10, 24], [30, 8, 26], [-14, -22, 22], [18, -24, 22]].map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r} fill="#aab2bc" stroke={INK} strokeWidth={2} />)}
         </g>}
         <g transform={`translate(${cartX} ${G})`}><ToonCarriage sec={sec} phase={phase} amp={amp} laugh={laugh} look={look} wheel={wheel} /></g>
-        {bubble > 0 && bubbleOut < 1 && <g opacity={1 - bubbleOut} transform={`translate(${cartX - 128 + 70} ${G - 178 + 46}) scale(${bubbleS}) translate(-70 -46)`}>
+        {bubble > 0 && bubbleOut < 1 && <g opacity={1 - bubbleOut} transform={`translate(${cartX - 120 + 70} ${G - 150 + 46}) scale(${bubbleS}) translate(-70 -46)`}>
           <rect width={84} height={32} rx={16} fill="#fff" stroke={INK} strokeWidth={2} /><path d="M58 31 L70 46 L66 31 Z" fill="#fff" stroke={INK} strokeWidth={2} /><rect x={59} y={28} width={8} height={5} fill="#fff" />
-          <text x={42} y={21} textAnchor="middle" fontSize={14} fontWeight={700} fill={INK}>Neigh.</text>
+          <text x={42} y={21} textAnchor="middle" fontSize={14} fontWeight={700} fill={INK}>Nah.</text>
         </g>}
         <Ticker x={12} name={p.carName || "Motor Car Co."} px={carPx} />
         <Ticker x={Wd - 180} name={p.carriageName || "Carriage Works Ltd."} px={cartPx} />
-        {fin > 0 && <g opacity={fin} transform={`translate(${Wd / 2} ${92 + (1 - fin) * 10})`}>
+        {fin > 0 && <g opacity={fin} transform={`translate(${Wd / 2} ${90 + (1 - fin) * 10})`}>
           <rect x={-176} y={-24} width={352} height={48} rx={4} fill="#fff" stroke={INK} strokeWidth={1.5} />
           <text x={0} y={-3} textAnchor="middle" fontSize={15} fontWeight={700} fill={INK}>Long the car, short the horse. Both lose.</text>
           <text x={0} y={15} textAnchor="middle" fontSize={11.5} fill={INK} style={{ fontVariantNumeric: "tabular-nums" }}>Combined P&amp;L on {usd(notional)} each side: {pnl < 0 ? "−" : "+"}${Math.abs(Math.round(pnl)).toLocaleString("en-US")}</text>
@@ -431,12 +432,14 @@ function divColor(v: number) {
   const t = Math.max(-1, Math.min(1, v));
   return rgbStr(divRgb(t));
 }
-const POS_STOPS: [number, number[]][] = [[0, [248, 250, 251]], [0.2, [214, 234, 226]], [0.45, [135, 190, 205]], [0.7, [56, 117, 178]], [1, [13, 39, 71]]];
+// Standard red–white–blue diverging scale (ColorBrewer RdBu): red negative, white zero, blue positive.
+const POS_STOPS: [number, number[]][] = [[0, [247, 247, 247]], [0.2, [209, 229, 240]], [0.4, [146, 197, 222]], [0.6, [67, 147, 195]], [0.8, [33, 102, 172]], [1, [5, 48, 97]]];
+const NEG_STOPS: [number, number[]][] = [[0, [247, 247, 247]], [0.2, [253, 219, 199]], [0.4, [244, 165, 130]], [0.6, [214, 96, 77]], [0.8, [178, 24, 43]], [1, [103, 0, 31]]];
 const rgbStr = (c: number[]) => `rgb(${c.map(Math.round).join(",")})`;
 function divRgb(t: number): number[] {
-  if (t < 0) { const k = Math.min(1, -t * 1.6); return [248 + (141 - 248) * k, 250 + (134 - 250) * k, 251 + (189 - 251) * k]; }
-  for (let i = 1; i < POS_STOPS.length; i++) { const [t1, c1] = POS_STOPS[i], [t0, c0] = POS_STOPS[i - 1]; if (t <= t1) { const k = (t - t0) / (t1 - t0); return c0.map((x, j) => x + (c1[j] - x) * k); } }
-  return POS_STOPS[POS_STOPS.length - 1][1];
+  const stops = t < 0 ? NEG_STOPS : POS_STOPS, x = Math.min(1, Math.abs(t));
+  for (let i = 1; i < stops.length; i++) { const [t1, c1] = stops[i], [t0, c0] = stops[i - 1]; if (x <= t1) { const k = (x - t0) / (t1 - t0); return c0.map((v, j) => v + (c1[j] - v) * k); } }
+  return stops[stops.length - 1][1];
 }
 const darkCell = (v: number) => { const [r, g, b] = divRgb(v); return 0.299 * r + 0.587 * g + 0.114 * b < 150;
 }
@@ -466,7 +469,7 @@ function Matrix({ m, names, title, avg }: { m: number[][]; names: string[]; titl
 function ScaleBar() {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 10.5, color: C.sub, justifyContent: "center", marginTop: 10 }}>
-      <span>−1</span><div style={{ width: 220, height: 9, background: `linear-gradient(90deg, ${divColor(-0.6)}, ${divColor(0)}, ${divColor(0.2)}, ${divColor(0.45)}, ${divColor(0.7)}, ${divColor(1)})`, border: `1px solid ${C.grid}` }} /><span>+1</span>
+      <span>−1</span><div style={{ width: 220, height: 9, background: `linear-gradient(90deg, ${[-1, -0.6, -0.3, 0, 0.3, 0.6, 1].map(divColor).join(", ")})`, border: `1px solid ${C.grid}` }} /><span>+1</span>
       <span style={{ marginLeft: 8 }}>Correlation of daily returns</span>
     </div>
   );
@@ -486,7 +489,7 @@ function Fig5({ p, emp, ...f }: FigProps) {
 }
 
 // ── Figure 6: vol vs correlation ───────────────────────────────────────────
-const RAMP = ["#a3bddd", "#6e97c8", "#2b5d9b", "#0b2f5b"];
+const RAMP = ["#bfcbdb", "#86a0c3", "#3d5f99", "#1f3864"];
 function Fig6({ p, ...f }: FigProps) {
   const vol = num(p, "vol", 30) / 100, ns = list(p, "ns", [5, 10, 20, 50]);
   const rs = Array.from({ length: 101 }, (_, i) => i / 100);
@@ -500,7 +503,7 @@ function Fig6({ p, ...f }: FigProps) {
             {ns.map((n) => <text key={`l${n}`} x={sx(0) + 8} y={sy(equalWeightVol(n, vol, 0)) + 4} fontSize={10.5} fontWeight={700} fill={C.ink} stroke="#fff" strokeWidth={3.5} paintOrder="stroke">n={n}: {pct(equalWeightVol(n, vol, 0))}</text>)}
             <line x1={sx(0)} x2={sx(1)} y1={sy(vol)} y2={sy(vol)} stroke={C.burgundy} strokeDasharray="4 3" />
             <circle cx={sx(1)} cy={sy(vol)} r={5} fill={C.burgundy} />
-            <text x={sx(1) - 8} y={sy(vol) - 10} textAnchor="end" fontSize={11.5} fontWeight={700} fill={C.burgundy}>All curves converge at {pct(vol, 0)}: no diversification when ρ = 1</text>
+            <text x={sx(1) - 8} y={sy(vol) - 10} textAnchor="end" fontSize={11.5} fontWeight={700} fill={C.ink}>All curves converge at {pct(vol, 0)}: no diversification when ρ = 1</text>
           </>
         )}
       </XY>
@@ -522,7 +525,7 @@ function Fig7({ p, ...f }: FigProps) {
             <g key={r}>
               {r > 0 && <line x1={sx(1)} x2={sx(maxN)} y1={sy(floor)} y2={sy(floor)} stroke={c} strokeDasharray="4 4" strokeWidth={1.2} />}
               <path d={path(ns.map((n) => [sx(n), sy(equalWeightVol(n, vol, r))]))} stroke={c} strokeWidth={2.4} fill="none" />
-              <text x={sx(maxN) + 8} y={sy(end) + 4} fontSize={11} fontWeight={700} fill={i === rhos.length - 1 ? "#4f6fa8" : c}>ρ={r.toFixed(2)}: {pct(end)}</text>
+              <text x={sx(maxN) + 8} y={sy(end) + 4} fontSize={11} fontWeight={700} fill={C.ink}>ρ={r.toFixed(2)}: {pct(end)}</text>
               {r > 0 && <text x={sx(maxN) + 8} y={sy(end) + 17} fontSize={9.5} fill={C.sub}>floor {pct(floor)}</text>}
             </g>
           );
@@ -581,7 +584,7 @@ function Fig9({ p, ...f }: FigProps) {
               {[[g.a, C.navy, -44], [g.b, C.sky, 4]].map(([v, c, off]) => (
                 <g key={String(c)}>
                   <rect x={cx + (off as number)} y={Math.min(sy(0), sy(v as number))} width={40} height={Math.abs(sy(v as number) - sy(0))} fill={c as string} />
-                  <text x={cx + (off as number) + 20} y={(v as number) >= 0 ? sy(v as number) - 6 : sy(v as number) + 15} textAnchor="middle" fontSize={12.5} fontWeight={700} fill={C.navy}>{sgn(v as number)}</text>
+                  <text x={cx + (off as number) + 20} y={(v as number) >= 0 ? sy(v as number) - 6 : sy(v as number) + 15} textAnchor="middle" fontSize={12.5} fontWeight={700} fill={C.ink}>{sgn(v as number)}</text>
                 </g>
               ))}
               <text x={cx} y={sy(t[0]) + 18} textAnchor="middle" fontSize={11.5} fontWeight={600} fill={C.ink}>{g.k}</text>
@@ -645,7 +648,7 @@ function RCBars({ names, rc, title, vol }: { names: string[]; rc: number[]; titl
             <g key={n}>
               <rect x={cx - 23} y={sy(w)} width={21} height={sy(0) - sy(w)} fill={C.gray} />
               <rect x={cx + 1} y={Math.min(sy(0), sy(rc[i]))} width={21} height={Math.abs(sy(rc[i]) - sy(0))} fill={C.navy} />
-              <text x={cx + 11.5} y={rc[i] >= 0 ? sy(rc[i]) - 4 : sy(rc[i]) + 11} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={C.navy}>{Math.round(rc[i] * 100)}%</text>
+              <text x={cx + 11.5} y={rc[i] >= 0 ? sy(rc[i]) - 4 : sy(rc[i]) + 11} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={C.ink}>{Math.round(rc[i] * 100)}%</text>
               <text x={cx} y={sy(t[0]) + 16} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={C.ink}>{n}</text>
             </g>
           );
@@ -683,13 +686,13 @@ function Fig12({ p, ...f }: FigProps) {
                 <g key={nm as string}>
                   <line x1={sx(0)} y1={sy(rf)} x2={sx(xm)} y2={sy(rf + (s as number) * xm)} stroke={c as string} strokeWidth={1.6} strokeDasharray="5 4" />
                   <circle cx={sx(q.v)} cy={sy(q.r)} r={7} fill={c as string} />
-                  <text x={sx(q.v) + (nm === "Portfolio A" ? -12 : 12)} y={sy(q.r) + (nm === "Portfolio A" ? -12 : 22)} textAnchor={nm === "Portfolio A" ? "end" : "start"} fontSize={12.5} fontWeight={700} fill={c as string}>{nm as string}: {q.r}% return, {q.v}% vol</text>
+                  <text x={sx(q.v) + (nm === "Portfolio A" ? -12 : 12)} y={sy(q.r) + (nm === "Portfolio A" ? -12 : 22)} textAnchor={nm === "Portfolio A" ? "end" : "start"} fontSize={12.5} fontWeight={700} fill={C.ink}>{nm as string}: {q.r}% return, {q.v}% vol</text>
                   <text x={sx(q.v) + (nm === "Portfolio A" ? -12 : 12)} y={sy(q.r) + (nm === "Portfolio A" ? 4 : 38)} textAnchor={nm === "Portfolio A" ? "end" : "start"} fontSize={12} fill={C.ink}>Sharpe {(s as number).toFixed(2)}</text>
                 </g>
               );
             })}
             <circle cx={sx(0)} cy={sy(rf)} r={5} fill={C.gold} />
-            <text x={sx(0) + 10} y={sy(rf) + 16} fontSize={11.5} fontWeight={700} fill={C.gold}>Risk-free {rf}%</text>
+            <text x={sx(0) + 10} y={sy(rf) + 16} fontSize={11.5} fontWeight={700} fill={C.ink}>Risk-free {rf}%</text>
           </>
         )}
       </XY>
@@ -716,13 +719,13 @@ function Fig13({ p, ...f }: FigProps) {
                   <rect x={cx - 18} y={Math.min(sy(0), sy(v))} width={36} height={Math.abs(sy(v) - sy(0))} fill={v < 0 ? "#9a9a9a" : C.teal} fillOpacity={faded ? 0.25 : 1} />
                   {mode === "sharpe" && <line x1={cx + 24} x2={cx + 24} y1={sy(m)} y2={sy(v)} stroke={C.gold} strokeWidth={2.4} />}
                   {mode === "sortino" && neg && <line x1={cx + 24} x2={cx + 24} y1={sy(target)} y2={sy(v)} stroke={C.gold} strokeWidth={2.4} />}
-                  <text x={cx} y={v >= 0 ? sy(v) - 5 : sy(v) + 13} textAnchor="middle" fontSize={11} fontWeight={700} fill={C.navy}>{sgn(v, 0)}</text>
+                  <text x={cx} y={v >= 0 ? sy(v) - 5 : sy(v) + 13} textAnchor="middle" fontSize={11} fontWeight={700} fill={C.ink}>{sgn(v, 0)}</text>
                   <text x={cx} y={sy(t[0]) + 16} textAnchor="middle" fontSize={10.5} fill={C.sub}>M{i + 1}</text>
                 </g>
               );
             })}
-            {mode === "sharpe" ? <><line x1={0} x2={sx(r.length)} y1={sy(m)} y2={sy(m)} stroke={C.gold} strokeDasharray="4 3" /><text x={sx(r.length)} y={sy(m) - 4} textAnchor="end" fontSize={10} fill={C.gold} fontWeight={700}>mean {m.toFixed(1)}%</text></>
-              : <text x={sx(r.length)} y={sy(target) - 4} textAnchor="end" fontSize={10} fill={C.gold} fontWeight={700}>target {target}%</text>}
+            {mode === "sharpe" ? <><line x1={0} x2={sx(r.length)} y1={sy(m)} y2={sy(m)} stroke={C.gold} strokeDasharray="4 3" /><text x={sx(r.length)} y={sy(m) - 4} textAnchor="end" fontSize={10} fill={C.ink} fontWeight={700}>mean {m.toFixed(1)}%</text></>
+              : <text x={sx(r.length)} y={sy(target) - 4} textAnchor="end" fontSize={10} fill={C.ink} fontWeight={700}>target {target}%</text>}
           </>
         )}
       </XY>
@@ -753,7 +756,7 @@ function Fig14({ p, ...f }: FigProps) {
             {[[r.var, C.navy, `${Math.round(c * 100)}% VaR: ${usd(r.var)}`, "6 4"], [r.es, C.blue, `Expected Shortfall: ${usd(r.es)}`, "2 3"]].map(([v, col, lab, d]) => (
               <g key={lab as string}>
                 <line x1={0} x2={iw + 6} y1={sy(-(v as number))} y2={sy(-(v as number))} stroke={col as string} strokeWidth={1.6} strokeDasharray={d as string} />
-                <text x={iw + 10} y={sy(-(v as number)) + 4} fontSize={11.5} fontWeight={700} fill={col as string}>{lab as string}</text>
+                <text x={iw + 10} y={sy(-(v as number)) + 4} fontSize={11.5} fontWeight={700} fill={C.ink}>{lab as string}</text>
               </g>
             ))}
             <text x={sx(r.k) + 4} y={sy(t[t.length - 1]) + 10} fontSize={10.5} fill={C.sub}>← worst {Math.round((1 - c) * 100)}%</text>
@@ -787,7 +790,7 @@ function Fig15({ p, ...f }: FigProps) {
             {[[d.normal.es, C.teal, 0.42], [d.fat.es, C.navy, 0.3]].map(([e, c, h]) => (
               <g key={String(c)}>
                 <line x1={sx(e as number)} x2={sx(e as number)} y1={sy(0)} y2={sy(ymax * (h as number))} stroke={c as string} strokeDasharray="3 3" strokeWidth={1.6} />
-                <text x={sx(e as number) + 5} y={sy(ymax * (h as number)) + 4} fontSize={11} fontWeight={700} fill={c as string}>ES {usd(e as number)}</text>
+                <text x={sx(e as number) + 5} y={sy(ymax * (h as number)) + 4} fontSize={11} fontWeight={700} fill={C.ink}>ES {usd(e as number)}</text>
               </g>
             ))}
           </>
@@ -852,7 +855,7 @@ function Fig17({ p, emp, ...f }: FigProps) {
           return cols.map(([nm, r, c], i) => (
             <g key={nm}>
               <path d={path(idx.map((k) => [sx(emp.growthT[k]), sy(r.growth[k])]))} stroke={c} strokeWidth={2} fill="none" />
-              <text x={sx(emp.to) + 6} y={ly(i) + 4} fontSize={10.5} fontWeight={700} fill={c}>{nm} {usd(cap * r.growth[r.growth.length - 1])}</text>
+              <text x={sx(emp.to) + 6} y={ly(i) + 4} fontSize={10.5} fontWeight={700} fill={C.ink}>{nm} {usd(cap * r.growth[r.growth.length - 1])}</text>
             </g>
           ));
         }}
@@ -862,7 +865,7 @@ function Fig17({ p, emp, ...f }: FigProps) {
           <table key={sec} style={{ flex: 1, borderCollapse: "collapse", fontSize: 11.5 }}>
             <thead>
               <tr><th style={{ textAlign: "left", padding: "5px 4px", borderBottom: `1.5px solid ${C.navy}`, fontSize: 11.5 }}>{sec}</th>
-                {cols.map(([nm, , c]) => <th key={nm} style={{ textAlign: "right", padding: "5px 4px", borderBottom: `1.5px solid ${C.navy}`, color: c, fontSize: 11, whiteSpace: "nowrap" }}>{nm === "Technology" ? "Tech" : nm === "Cross-asset" ? "Cross" : nm}</th>)}</tr>
+                {cols.map(([nm]) => <th key={nm} style={{ textAlign: "right", padding: "5px 4px", borderBottom: `1.5px solid ${C.navy}`, color: C.ink, fontSize: 11, whiteSpace: "nowrap" }}>{nm === "Technology" ? "Tech" : nm === "Cross-asset" ? "Cross" : nm}</th>)}</tr>
             </thead>
             <tbody>{rows[si].map(([lab, fn]) => (
               <tr key={lab}><td style={{ padding: "5px 4px", borderBottom: `1px solid ${C.grid}`, color: C.sub }}>{lab}</td>
@@ -883,13 +886,13 @@ function Fig18({ emp, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `Equal-weight technology portfolio with 0–100% moved into each asset; annualized volatility of daily returns, ${date(emp.from)} to ${date(emp.to)}`}
       note={f.note || "The historical minimum is not a recommended allocation or a prediction of future risk."} source="Source: Yahoo Finance adjusted closes; CALC.">
-      <Legend items={emp.sweep.map((s, i) => ({ label: `Technology → ${s.hedge}`, color: cs[i % cs.length] }))} />
+      <Legend items={emp.sweep.map((s, i) => ({ label: `Technology plus ${s.hedge}`, color: cs[i % cs.length] }))} />
       <XY h={330} x={{ domain: [0, 1], ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], fmt: (v) => pct(v, 0), label: "Allocation moved out of technology" }} y={{ domain: [t[0], t[t.length - 1]], ticks: t, fmt: (v) => pct(v, 0), label: "Portfolio volatility" }}>
         {(sx, sy) => emp.sweep.map((s, i) => (
           <g key={s.hedge}>
             <path d={path(s.pts.map((q) => [sx(q.a), sy(q.vol)]))} stroke={cs[i % cs.length]} strokeWidth={2.4} fill="none" />
             <circle cx={sx(s.min.a)} cy={sy(s.min.vol)} r={5} fill="#fff" stroke={cs[i % cs.length]} strokeWidth={2.4} />
-            <text x={sx(s.min.a)} y={sy(s.min.vol) + 20} textAnchor="middle" fontSize={11} fontWeight={700} fill={cs[i % cs.length]}>Min {pct(s.min.vol)} at {pct(s.min.a, 0)} {s.hedge}</text>
+            <text x={sx(s.min.a)} y={sy(s.min.vol) + 20} textAnchor="middle" fontSize={11} fontWeight={700} fill={C.ink}>Min {pct(s.min.vol)} at {pct(s.min.a, 0)} {s.hedge}</text>
           </g>
         ))}
       </XY>
@@ -1007,7 +1010,7 @@ export function DataTable({ cols, rows, align, highlight, total, barColor = C.na
   const cell = (c: Cell, j: number, bold?: boolean) => {
     const o = typeof c === "string" ? { v: c } : c;
     return (
-      <td key={j} style={{ textAlign: al(j), padding: `${9 * k}px 12px`, fontVariantNumeric: "tabular-nums", fontWeight: o.bold || bold ? 700 : j === 0 ? 500 : 400, color: o.color ?? C.navy, position: "relative", whiteSpace: "nowrap" }}>
+      <td key={j} style={{ textAlign: al(j), padding: `${9 * k}px 12px`, fontVariantNumeric: "tabular-nums", fontWeight: o.bold || bold ? 700 : j === 0 ? 500 : 400, color: C.ink, position: "relative", whiteSpace: "nowrap" }}>
         {o.bar != null ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
             <div style={{ width: 150, height: 10 * k, background: C.tint, borderRadius: 2, overflow: "hidden", display: "flex", justifyContent: "flex-start" }}><div style={{ width: `${Math.max(0, Math.min(1, o.bar)) * 100}%`, background: o.color ?? barColor, opacity: 0.85 }} /></div>
@@ -1044,7 +1047,7 @@ function T2({ p, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `${n} equally weighted stocks, each with ${pct(vol, 0)} annualized volatility. σₚ = σ·√((1 + (n − 1)ρ) / n)`}>
       <DataTable cols={["Average correlation", "Portfolio volatility", "Volatility removed by diversifying"]} align={["l", "r", "r"]}
-        rows={rhos.map((r) => { const s2 = equalWeightVol(n, vol, r); return [r.toFixed(2), { v: pct(s2, 2), bar: s2 / vol }, { v: pct(1 - s2 / vol, 0), color: 1 - s2 / vol > 0.5 ? "#147a4f" : C.navy }]; })} />
+        rows={rhos.map((r) => { const s2 = equalWeightVol(n, vol, r); return [r.toFixed(2), { v: pct(s2, 2), bar: s2 / vol }, { v: pct(1 - s2 / vol, 0), bold: 1 - s2 / vol > 0.5 }]; })} />
     </Frame>
   );
 }
@@ -1061,7 +1064,7 @@ function T3({ p, ...f }: FigProps) {
 }
 function T4({ p, ...f }: FigProps) {
   const rf = num(p, "rf", 4), A = { r: num(p, "retA", 35), v: num(p, "volA", 65) }, B = { r: num(p, "retB", 12), v: num(p, "volB", 15) };
-  const sA = (A.r - rf) / A.v, sB = (B.r - rf) / B.v, win = (x: number, y: number) => (x >= y ? { color: "#147a4f", bold: true } : {});
+  const sA = (A.r - rf) / A.v, sB = (B.r - rf) / B.v, win = (x: number, y: number) => (x >= y ? { bold: true } : {});
   return (
     <Frame {...f} subtitle={f.subtitle || "Hypothetical annual estimates; Sharpe = (return − risk-free) / volatility"}>
       <DataTable cols={["Metric", "Portfolio A", "Portfolio B"]} highlight={[3]}
