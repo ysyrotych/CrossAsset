@@ -9,7 +9,7 @@ import { computeEmpirical, DEFAULT_CFG, refsFor, type EmpCfg, type Empirical, ty
 import { Cover, Format, FORMULAS, NoteCard, RENDER, type Brand, type Params } from "./figures";
 
 interface Field { k: string; label: string; hint?: string }
-interface FigDef { id: string; render: string; chapter: string; num: string; title: string; subtitle?: string; note?: string; kind: "hypo" | "data" | "cover" | "note" | "formula" | "image"; params?: Params; fields?: Field[] }
+interface FigDef { id: string; render: string; chapter: string; num: string; title: string; subtitle?: string; note?: string; kind: "hypo" | "data" | "cover" | "note" | "formula" | "image" | "anim"; params?: Params; fields?: Field[] }
 
 const F = (k: string, label: string, hint?: string): Field => ({ k, label, hint });
 const FIGS: FigDef[] = [
@@ -18,6 +18,7 @@ const FIGS: FigDef[] = [
   { id: "f1", render: "f1", chapter: "1 · Diversification", num: "1", title: "Same allocation, different exposure", subtitle: "Two $100,000 portfolios, five holdings each at 20%", kind: "hypo", fields: [F("tech", "Tech tickers"), F("techLabels", "Tech names"), F("cross", "Cross-asset tickers"), F("crossLabels", "Cross-asset names")] },
   { id: "f2", render: "f2", chapter: "1 · Diversification", num: "2", title: "What correlation looks like", subtitle: "Identical axes; each dot is one day's pair of returns (standardized)", kind: "hypo", fields: [F("rhos", "Target ρ (3)", "0.9, 0, -0.9"), F("n", "Points per panel"), F("seed", "Random seed"), F("labels", "Panel titles")] },
   { id: "f3", render: "f3", chapter: "1 · Diversification", num: "3", title: "Two positions, one economic bet", subtitle: "1908: long the automobile maker, short the carriage maker, and adoption disappoints", kind: "hypo", fields: [F("carName", "Long company"), F("carriageName", "Short company"), F("punchline", "Caption")] },
+  { id: "f3g", render: "f3g", chapter: "1 · Diversification", num: "3", title: "Two positions, one economic bet", subtitle: "1908: long the automobile maker, short the carriage maker, and adoption disappoints", kind: "anim", fields: [F("carName", "Long company"), F("carriageName", "Short company"), F("notional", "Notional each side ($)"), F("punchline", "Caption")] },
   { id: "f4", render: "f4", chapter: "1 · Diversification", num: "4", title: "When negative correlation increases risk", kind: "hypo", fields: [F("notional", "Notional each side ($)"), F("vol", "Asset volatility (%)"), F("rhos", "Correlations")] },
   { id: "f5", render: "f5", chapter: "1 · Diversification", num: "5", title: "One cluster versus five drivers", kind: "data", fields: [] },
   { id: "f6", render: "f6", chapter: "2 · Mathematics of risk", num: "6", title: "How correlation limits diversification", kind: "hypo", fields: [F("vol", "Asset volatility (%)"), F("ns", "Holdings curves", "5, 10, 20, 50")] },
@@ -86,6 +87,8 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
   const [view, setView] = useState<"figure" | "article">("figure");
   const [fmt, setFmt] = useLocal<"article" | "notes">("gb.ss.fmt", "article");
   const [busy, setBusy] = useState("");
+  const [animT, setAnimT] = useState(1);
+  const [recording, setRecording] = useState(false);
   const [toast, setToast] = useState("");
   const figRef = useRef<HTMLDivElement>(null);
   const allRef = useRef<Record<string, HTMLDivElement | null>>({});
@@ -126,7 +129,35 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
     if (d.render === "cover") return <Cover p={p} brand={branding} emp={emp} />;
     if (d.render === "note") return <NoteCard p={p} brand={branding} fig10={paramsOf(FIGS.find((x) => x.id === "f10")!)} />;
     const R = RENDER[d.render];
-    return <Format.Provider value={fmt === "notes" ? { k: 1.28, tall: 1.3 } : { k: 1, tall: 1 }}><R p={p} title={oo.title ?? d.title} subtitle={oo.subtitle ?? d.subtitle ?? ""} note={oo.note ?? d.note ?? ""} num={oo.num ?? d.num} brand={branding} emp={emp} image={image} /></Format.Provider>;
+    return <Format.Provider value={fmt === "notes" ? { k: 1.28, tall: 1.3 } : { k: 1, tall: 1 }}><R t={d.kind === "anim" ? (d.id === sel && view === "figure" ? animT : 1) : undefined} p={p} title={oo.title ?? d.title} subtitle={oo.subtitle ?? d.subtitle ?? ""} note={oo.note ?? d.note ?? ""} num={oo.num ?? d.num} brand={branding} emp={emp} image={image} /></Format.Provider>;
+  };
+
+  // Live preview loop for animated figures (6 s cycle); paused while a GIF is being recorded.
+  useEffect(() => {
+    if (def.kind !== "anim" || view !== "figure" || recording) return;
+    let raf = 0; const t0 = performance.now();
+    const tick = (now: number) => { setAnimT(((now - t0) / 6000) % 1); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); setAnimT(1); };
+  }, [def.kind, view, recording]);
+  const saveGif = async () => {
+    if (!figRef.current) return; setBusy("gif"); setRecording(true);
+    try {
+      const [{ toCanvas }, { GIFEncoder, quantize, applyPalette }] = await Promise.all([import("html-to-image"), import("gifenc")]);
+      const frames = 72, enc = GIFEncoder();
+      for (let i = 0; i < frames; i++) {
+        setAnimT(i / (frames - 1));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const node = figRef.current.firstElementChild as HTMLElement;
+        const cv = await toCanvas(node, { pixelRatio: 1.5, backgroundColor: "#ffffff", cacheBust: i === 0 });
+        const { data, width, height } = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height);
+        const palette = quantize(data, 128), index = applyPalette(data, palette);
+        enc.writeFrame(index, width, height, { palette, delay: i === frames - 1 ? 2600 : 83 });
+      }
+      enc.finish();
+      download(new Blob([enc.bytes().slice().buffer], { type: "image/gif" }), `${fileName(def)}.gif`);
+      flash("GIF saved. Drag it into the Substack editor.");
+    } finally { setRecording(false); setBusy(""); }
   };
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(""), 2200); };
@@ -205,6 +236,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
             </div>
             <button className={btnPrimary} onClick={copy} disabled={!!busy}>{busy === "copy" ? "Copying…" : "Copy for Substack"}</button>
             <button className={btnGhost} onClick={save} disabled={!!busy}>PNG · {def.kind === "note" ? "1080×1350" : "1456px"}</button>
+            {def.kind === "anim" && <button className={btnPrimary} onClick={saveGif} disabled={!!busy}>{busy === "gif" ? "Recording GIF…" : "GIF · animated"}</button>}
             {emp && csvFor(sel, emp, cfg) && <button className={btnGhost} onClick={saveCsv}>Data (CSV)</button>}
           </>}
           <button className={btnGhost} onClick={zipAll} disabled={!!busy}>{busy === "zip" ? "Rendering all…" : "Export all (ZIP)"}</button>

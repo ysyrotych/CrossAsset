@@ -24,7 +24,7 @@ export const FONT = STYLES.crossasset.font;
 const SELL = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 export interface Brand { show: boolean; tagline: string; showLogo: boolean; author?: string }
 export type Params = Record<string, string>;
-export interface FigProps { p: Params; title: string; subtitle: string; note: string; num: string; brand: Brand; emp: Empirical | null; image?: string | null }
+export interface FigProps { p: Params; title: string; subtitle: string; note: string; num: string; brand: Brand; emp: Empirical | null; image?: string | null; t?: number }
 
 // ── formatting ──────────────────────────────────────────────────────────────
 export const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`;
@@ -49,8 +49,8 @@ export function Frame({ num: n, title, subtitle, note, source, brand, children }
   const src = (source ?? `Source: CALC (hypothetical inputs).`).replace("CALC", calc);
   return (
     <div style={{ width: W, background: C.paper, padding: "24px 32px 16px", fontFamily: SELL, color: C.ink, boxSizing: "border-box" }}>
-      <div style={{ borderTop: `2px solid ${C.navy}`, paddingTop: 10 }} />
-      <div style={{ fontSize: 17 * k, fontWeight: 700, lineHeight: 1.3, color: C.ink }}>{n && <span style={{ color: C.navy }}>Exhibit {n}: </span>}{title}</div>
+      {n && <div style={{ fontSize: 11.5 * k, color: C.sub, marginBottom: 3 }}>Exhibit {n}</div>}
+      <div style={{ fontSize: 18 * k, fontWeight: 700, lineHeight: 1.3, color: C.ink, letterSpacing: "-0.005em" }}>{title}</div>
       {subtitle && <div style={{ fontSize: 12 * k, color: C.sub, marginTop: 4, lineHeight: 1.45 }}>{subtitle}</div>}
       <div style={{ marginTop: 16 }}>{children}</div>
       <div style={{ borderTop: `1px solid ${C.gray}`, marginTop: 14, paddingTop: 7, display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, fontSize: 10 * k, color: C.sub, lineHeight: 1.5 }}>
@@ -132,22 +132,21 @@ function arc(cx: number, cy: number, r0: number, r1: number, a0: number, a1: num
   const [x0, y0] = p(r1, a0), [x1, y1] = p(r1, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0);
   return `M${x0},${y0}A${r1},${r1} 0 ${L} 1 ${x1},${y1}L${x2},${y2}A${r0},${r0} 0 ${L} 0 ${x3},${y3}Z`;
 }
-const TECH_SHADES = ["#0c1b38", "#1d3a6e", "#2f6fde", "#6f9be8", "#a9c3f0"];
-const CROSS_COLORS = ["#0b2f5b", "#6e97c8", "#9a9a9a", "#2b5d9b", "#c4d3e8", "#404040", "#d0d0d0"];
+const TECH_SHADES = ["#0b2f5b", "#1d5594", "#3a7cc3", "#76a7dc", "#b4cfee"];
+const DONUT_CROSS = ["#0b2f5b", "#2a8a8c", "#86b4a0", "#8d86bd", "#a7aeb8"];
 function Donut({ title, names, subs, colors }: { title: string; names: string[]; subs: string[]; colors: string[] }) {
-  const n = names.length, cx = 160, cy = 132, gap = 0.025;
+  const n = names.length, cx = 150, cy = 128, gap = 0.022;
   return (
-    <svg width={320} height={280} style={{ fontFamily: FONT, overflow: "visible" }}>
+    <svg width={300} height={262} style={{ fontFamily: SELL, overflow: "visible" }}>
       {names.map((nm, i) => {
         const a0 = (i / n) * 2 * Math.PI + gap, a1 = ((i + 1) / n) * 2 * Math.PI - gap, am = (a0 + a1) / 2;
-        const lx = cx + 118 * Math.sin(am), ly = cy - 118 * Math.cos(am), right = Math.sin(am) >= 0;
+        const lx = cx + 102 * Math.sin(am), ly = cy - 102 * Math.cos(am), right = Math.sin(am) >= 0;
         return (
           <g key={nm}>
-            <path d={arc(cx, cy, 60, 96, a0, a1)} fill={colors[i % colors.length]} />
-            <text x={cx + 78 * Math.sin(am)} y={cy - 78 * Math.cos(am) + 4} textAnchor="middle" fontSize={10.5} fontWeight={700} fill="#fff">{Math.round(100 / n)}%</text>
-            <circle cx={lx + (right ? 0 : 0)} cy={ly} r={2} fill={C.axis} />
-            <text x={lx + (right ? 8 : -8)} y={ly - 1} textAnchor={right ? "start" : "end"} fontSize={12} fontWeight={700} fill={C.navy}>{nm}</text>
-            {subs[i] && <text x={lx + (right ? 8 : -8)} y={ly + 12} textAnchor={right ? "start" : "end"} fontSize={10} fill={C.sub}>{subs[i]}</text>}
+            <path d={arc(cx, cy, 54, 84, a0, a1)} fill={colors[i % colors.length]} />
+            <text x={cx + 69 * Math.sin(am)} y={cy - 69 * Math.cos(am) + 4} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={i >= 3 ? C.ink : "#fff"}>{Math.round(100 / n)}%</text>
+                        <text x={lx + (right ? 4 : -4)} y={ly - 1} textAnchor={right ? "start" : "end"} fontSize={12} fontWeight={700} fill={C.ink}>{nm}</text>
+            {subs[i] && <text x={lx + (right ? 4 : -4)} y={ly + 12} textAnchor={right ? "start" : "end"} fontSize={10} fill={C.sub}>{subs[i]}</text>}
           </g>
         );
       })}
@@ -161,9 +160,9 @@ function Fig1({ p, ...f }: FigProps) {
   const tech = strs(p, "tech", ["NVDA", "AMD", "AVGO", "MSFT", "META"]), cross = strs(p, "cross", ["SPY", "VEA", "IWM", "IEF", "GLD"]);
   return (
     <Frame {...f} note={f.note}>
-      <div style={{ display: "flex", justifyContent: "space-around" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", padding: "0 20px" }}>
         <Donut title="Technology" names={tech} subs={strs(p, "techLabels", ["Nvidia", "AMD", "Broadcom", "Microsoft", "Meta"])} colors={TECH_SHADES} />
-        <Donut title="Cross-asset" names={cross} subs={strs(p, "crossLabels", ["US equities", "Intl developed", "US small caps", "US Treasuries", "Gold"])} colors={CROSS_COLORS} />
+        <Donut title="Cross-asset" names={cross} subs={strs(p, "crossLabels", ["US equities", "Intl developed", "US small caps", "US Treasuries", "Gold"])} colors={DONUT_CROSS} />
       </div>
       <Callout>Same number of holdings, same 20% weights. The left portfolio has one economic driver; the right has five.</Callout>
     </Frame>
@@ -204,55 +203,54 @@ function Fig2({ p, ...f }: FigProps) {
 }
 
 // ── Figure 3: automobile vs carriage illustration ──────────────────────────
-function Car({ ink = C.navy, fill = C.tint, paper = "#fff", w = 220 }: { ink?: string; fill?: string; paper?: string; w?: number }) {
+function Car({ ink = C.navy, fill = C.tint, paper = "#fff", w = 220, spin = 0, bob = 0, extra }: { ink?: string; fill?: string; paper?: string; w?: number; spin?: number; bob?: number; extra?: ReactNode }) {
   return (
-    <svg width={w} height={w * 120 / 220} viewBox="0 0 220 120" fill="none" stroke={ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+    <svg width={w} height={w * 120 / 220} viewBox="0 0 220 120" fill="none" stroke={ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ overflow: "visible" }}>
+      {extra}
+      <g transform={`translate(0 ${bob})`}>
       <path d="M22 80 L40 80 L48 62 L150 62 L170 70 L196 72 L198 84 L22 84 Z" fill={fill} />
       <path d="M70 62 L74 30 L132 30 L136 62" fill={paper} /><path d="M66 30 L140 30" strokeWidth={3} />
       <path d="M150 62 L162 44" /><circle cx={163} cy={42} r={5} />
       <path d="M190 66 l10 -2" /><circle cx={203} cy={64} r={4} fill={paper} stroke={ink} />
-      {[58, 168].map((cx) => <g key={cx}><circle cx={cx} cy={92} r={18} fill={paper} /><circle cx={cx} cy={92} r={4} />{[0, 45, 90, 135].map((a) => <line key={a} x1={cx + 17 * Math.cos(a * Math.PI / 180)} y1={92 + 17 * Math.sin(a * Math.PI / 180)} x2={cx - 17 * Math.cos(a * Math.PI / 180)} y2={92 - 17 * Math.sin(a * Math.PI / 180)} strokeWidth={1.2} />)}</g>)}
+      {[58, 168].map((cx) => <g key={cx}><circle cx={cx} cy={92} r={18} fill={paper} /><circle cx={cx} cy={92} r={4} />{[0, 45, 90, 135].map((a0) => { const a = a0 + spin; return <line key={a0} x1={cx + 17 * Math.cos(a * Math.PI / 180)} y1={92 + 17 * Math.sin(a * Math.PI / 180)} x2={cx - 17 * Math.cos(a * Math.PI / 180)} y2={92 - 17 * Math.sin(a * Math.PI / 180)} strokeWidth={1.2} />; })}</g>)}
+      </g>
       <path d="M6 112 L214 112" stroke={ink} strokeOpacity={0.35} strokeWidth={1.5} />
     </svg>
   );
 }
-function Carriage({ ink = C.navy, fill = C.tint, paper = "#fff", w = 220 }: { ink?: string; fill?: string; paper?: string; w?: number }) {
+function Carriage({ ink = C.navy, fill = C.tint, paper = "#fff", w = 220, spin = 0, bob = 0 }: { ink?: string; fill?: string; paper?: string; w?: number; spin?: number; bob?: number }) {
   return (
     <svg width={w} height={w * 120 / 220} viewBox="0 0 220 120" fill="none" stroke={ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
       {/* horse */}
+      <g transform={`translate(0 ${bob})`}>
       <path d="M122 62 L170 72" />
       <path d="M149 64 C139 68 136 82 139 96" strokeWidth={3.2} />
       <path d="M150 62 C162 59 174 61 184 57 C190 50 195 41 201 34 L202 27 L206 32 C211 36 215 45 218 51 C219 55 216 57 212 56 C207 54 204 52 202 51 C199 57 197 64 196 71 C195 77 193 81 192 85 L193 108 L188.5 108 L187.5 88 L186 108 L181.5 108 L181 88 C172 90 163 90 157 87 C158 92 159 97 157 101 L157 108 L152.5 108 L152.5 100 C153 96 152 92 150 89 C150 95 149 100 147 103 L147 108 L142.5 108 L142.5 102 C144 96 144 90 143 84 C141 76 143 66 150 62 Z" fill={fill} />
       <path d="M186 58 C191 51 196 43 201 36" strokeWidth={3} />
       <circle cx={207.5} cy={40} r={1.3} fill={ink} stroke="none" />
       <path d="M181 88 L182 98 M187.5 88 L188 98" strokeWidth={1} strokeOpacity={0.5} />
+      </g>
       {/* carriage */}
       <path d="M40 40 C40 28 52 22 66 22 L104 22 C116 22 122 30 122 40 L122 72 L40 72 Z" fill={paper} />
       <path d="M58 34 L104 34 L104 56 L58 56 Z" fill={fill} /><path d="M30 22 L130 22" strokeWidth={3} />
-      {[[62, 90, 22], [112, 96, 14]].map(([cx, cy, r]) => <g key={cx}><circle cx={cx} cy={cy} r={r} fill={paper} /><circle cx={cx} cy={cy} r={3} />{[0, 30, 60, 90, 120, 150].map((a) => <line key={a} x1={cx + (r - 1) * Math.cos(a * Math.PI / 180)} y1={cy + (r - 1) * Math.sin(a * Math.PI / 180)} x2={cx - (r - 1) * Math.cos(a * Math.PI / 180)} y2={cy - (r - 1) * Math.sin(a * Math.PI / 180)} strokeWidth={1.1} />)}</g>)}
+      {[[62, 90, 22], [112, 96, 14]].map(([cx, cy, r]) => <g key={cx}><circle cx={cx} cy={cy} r={r} fill={paper} /><circle cx={cx} cy={cy} r={3} />{[0, 30, 60, 90, 120, 150].map((a0) => { const a = a0 + spin * (22 / r); return <line key={a0} x1={cx + (r - 1) * Math.cos(a * Math.PI / 180)} y1={cy + (r - 1) * Math.sin(a * Math.PI / 180)} x2={cx - (r - 1) * Math.cos(a * Math.PI / 180)} y2={cy - (r - 1) * Math.sin(a * Math.PI / 180)} strokeWidth={1.1} />; })}</g>)}
       <path d="M6 112 L214 112" stroke={ink} strokeOpacity={0.35} strokeWidth={1.5} />
     </svg>
   );
 }
-function Step({ children, tone }: { children: ReactNode; tone?: "bad" | "pos" }) {
-  return <span style={{ padding: "5px 10px", fontSize: 12, fontWeight: 700, background: tone === "bad" ? "#fff" : tone === "pos" ? C.navy : C.tint, color: tone === "pos" ? "#fff" : C.navy, border: tone === "bad" ? `1.5px solid ${C.navy}` : "1.5px solid transparent", whiteSpace: "nowrap" }}>{children}</span>;
-}
 function Fig3({ p, ...f }: FigProps) {
   const cards: [ReactNode, string, string, string, string][] = [
-    [<Car key="c" />, p.carName || "Motor Car Co.", "LONG", "Stock falls ↓", "Loss"],
-    [<Carriage key="h" />, p.carriageName || "Carriage Works Ltd.", "SHORT", "Stock rises ↑", "Loss"],
+    [<Car key="c" />, p.carName || "Motor Car Co.", "LONG", "Stock falls ↓", "Lose"],
+    [<Carriage key="h" />, p.carriageName || "Carriage Works Ltd.", "SHORT", "Stock rises ↑", "Lose"],
   ];
   return (
     <Frame {...f}>
       <div style={{ display: "flex", gap: 18 }}>
         {cards.map(([art, name, pos, move, res]) => (
           <div key={name} style={{ flex: 1, border: `1px solid ${C.grid}`, padding: "14px 14px 16px", position: "relative" }}>
-            <div style={{ position: "absolute", top: 10, right: 12, fontSize: 10, letterSpacing: "0.12em", color: C.axis, fontWeight: 700 }}>EST. 1908</div>
             <div style={{ display: "grid", placeItems: "center" }}>{art}</div>
-            <div style={{ textAlign: "center", fontSize: 13, fontWeight: 700, margin: "6px 0 12px", fontFamily: "Georgia, serif" }}>{name}</div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 12, color: C.sub }}>
-              <Step tone="pos">{pos}</Step>→<Step>{move}</Step>→<Step tone="bad">{res}</Step>
-            </div>
+            <div style={{ textAlign: "center", fontSize: 14, fontWeight: 700, margin: "6px 0 4px", color: C.ink }}>{name}</div>
+            <div style={{ textAlign: "center", fontSize: 12.5, color: C.sub, lineHeight: 1.5 }}><b style={{ color: C.ink }}>{pos === "LONG" ? "Long" : "Short"}.</b> {move.replace(/ [↓↑]$/, "")}, so the position {res.toLowerCase()}es.</div>
           </div>
         ))}
       </div>
@@ -283,6 +281,59 @@ function Fig4({ p, ...f }: FigProps) {
         })}
       </XY>
       <Callout color={C.burgundy}>Same stocks, same money, same individual volatility. Yet the combined position is <b>{(max / min).toFixed(1)}×</b> more volatile when the stocks are negatively correlated, because the short flips the sign of one return.</Callout>
+    </Frame>
+  );
+}
+
+// Animated Exhibit 3 (GIF export). t runs 0 → 1; motion ends at 0.8 and the last fifth holds the conclusion.
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const ease = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(x));
+function pricePath(t: number, peak: number, end: number) { return t < 0.35 ? 100 + (peak - 100) * ease(t / 0.35) : peak + (end - peak) * ease((t - 0.35) / 0.45); }
+function Spark({ t, peak, end, w = 250 }: { t: number; peak: number; end: number; w?: number }) {
+  const h = 54, lo = 55, hi = 145, sx = (x: number) => (x / 0.8) * w, sy = (v: number) => h - ((v - lo) / (hi - lo)) * h;
+  const n = Math.max(2, Math.round(clamp01(t / 0.8) * 60)), pts = Array.from({ length: n }, (_, i) => { const x = (i / 59) * 0.8; return [sx(x), sy(pricePath(x, peak, end))]; });
+  const cur = pricePath(Math.min(t, 0.8), peak, end);
+  return (
+    <svg width={w + 46} height={h + 6} style={{ overflow: "visible", display: "block", margin: "0 auto" }}>
+      <line x1={0} x2={w} y1={sy(100)} y2={sy(100)} stroke={C.grid} strokeDasharray="3 3" />
+      <path d={path(pts as [number, number][])} stroke={C.navy} strokeWidth={2} fill="none" />
+      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={3.5} fill={C.navy} />
+      <text x={pts[pts.length - 1][0] + 8} y={pts[pts.length - 1][1] + 4} fontSize={11} fontWeight={700} fill={C.ink}>${cur.toFixed(0)}</text>
+    </svg>
+  );
+}
+function Fig3Anim({ p, t = 1, ...f }: FigProps) {
+  const notional = num(p, "notional", 10000);
+  const car = pricePath(Math.min(t, 0.8), 106, 62), cart = pricePath(Math.min(t, 0.8), 98, 138);
+  const pnlL = notional * (car / 100 - 1), pnlS = -notional * (cart / 100 - 1);
+  const running = t < 0.45, stall = clamp01((t - 0.45) / 0.1);
+  const carSpin = Math.min(t, 0.45) * 1600, carBob = running ? Math.sin(t * 90) * 1.1 : stall < 1 ? Math.sin(t * 260) * 1.4 * (1 - stall) : 0;
+  const puffs = [0, 1, 2, 3].map((i) => { const a = (t - 0.47 - i * 0.06) / 0.28; return a > 0 && a < 1 ? <circle key={i} cx={18 - a * 34} cy={74 - a * 30} r={4 + a * 11} fill={C.gray} fillOpacity={0.55 * (1 - a)} stroke="none" /> : null; });
+  const end = clamp01((t - 0.84) / 0.08);
+  const sgnUsd = (v: number) => `${v >= 0 ? "+" : "−"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
+  const Panel = (art: ReactNode, name: string, side: string, pnl: number, spark: ReactNode) => (
+    <div style={{ flex: 1, border: `1px solid ${C.grid}`, padding: "14px 14px 12px" }}>
+      <div style={{ display: "grid", placeItems: "center", height: 124 }}>{art}</div>
+      <div style={{ textAlign: "center", fontSize: 14, fontWeight: 700, color: C.ink, marginTop: 2 }}>{name}</div>
+      <div style={{ textAlign: "center", fontSize: 12, color: C.sub, marginBottom: 8 }}>{side} {usd(notional)}</div>
+      {spark}
+      <div style={{ display: "flex", justifyContent: "space-between", borderTop: `1px solid ${C.grid}`, marginTop: 10, paddingTop: 7, fontSize: 12.5 }}>
+        <span style={{ color: C.sub }}>Position P&amp;L</span><b style={{ color: C.ink, fontVariantNumeric: "tabular-nums" }}>{sgnUsd(pnl)}</b>
+      </div>
+    </div>
+  );
+  return (
+    <Frame {...f}>
+      <div style={{ position: "relative" }}>
+        <div style={{ display: "flex", gap: 18 }}>
+          {Panel(<Car w={200} spin={carSpin} bob={carBob} extra={<g>{puffs}</g>} />, p.carName || "Motor Car Co.", "Long", pnlL, <Spark t={t} peak={106} end={62} />)}
+          {Panel(<Carriage w={200} spin={t * 1500} bob={Math.abs(Math.sin(t * 70)) * -2.2} />, p.carriageName || "Carriage Works Ltd.", "Short", pnlS, <Spark t={t} peak={98} end={138} />)}
+        </div>
+        <div style={{ position: "absolute", left: "50%", top: 92, transform: `translate(-50%, 0) scale(${0.96 + 0.04 * end})`, opacity: end, background: C.navy, color: "#fff", padding: "10px 18px", fontSize: 17, fontWeight: 700, whiteSpace: "nowrap", boxShadow: "0 6px 24px rgba(11,47,91,0.25)" }}>
+          Two positions. One bet. {sgnUsd(pnlL + pnlS)} combined.
+        </div>
+      </div>
+      <div style={{ fontSize: 12.5, color: C.ink, marginTop: 12, opacity: clamp01((t - 0.5) / 0.1) }}>{p.punchline || "Automobile adoption disappoints. The car stalls, the carriage maker rallies, and both positions lose."}</div>
     </Frame>
   );
 }
@@ -327,7 +378,7 @@ function ScaleBar() {
 function Fig5({ p, emp, ...f }: FigProps) {
   const tech = strs(p, "tech", ["NVDA", "AMD", "AVGO", "MSFT", "META"]), cross = strs(p, "cross", ["SPY", "VEA", "IWM", "IEF", "GLD"]);
   return (
-    <Frame {...f} subtitle={f.subtitle || (emp ? `Pearson correlation of daily total returns, ${date(emp.from)} – ${date(emp.to)} (${emp.nDays.toLocaleString("en-US")} common trading days)` : "")}
+    <Frame {...f} subtitle={f.subtitle || (emp ? `Pearson correlation of daily total returns, ${date(emp.from)} to ${date(emp.to)} (${emp.nDays.toLocaleString("en-US")} common trading days)` : "")}
       source={emp ? "Source: Yahoo Finance adjusted closes (dividends reinvested); CALC." : undefined}>
       <NeedsData emp={emp} />
       {emp && <><div style={{ display: "flex", justifyContent: "space-around" }}>
@@ -344,7 +395,7 @@ function Fig6({ p, ...f }: FigProps) {
   const vol = num(p, "vol", 30) / 100, ns = list(p, "ns", [5, 10, 20, 50]);
   const rs = Array.from({ length: 101 }, (_, i) => i / 100);
   return (
-    <Frame {...f} subtitle={f.subtitle || `Individual asset volatility ${pct(vol, 0)} · equal weights · σₚ = σ·√((1 + (n − 1)ρ) / n)`}>
+    <Frame {...f} subtitle={f.subtitle || `Individual asset volatility ${pct(vol, 0)}, equal weights, σₚ = σ·√((1 + (n − 1)ρ) / n)`}>
       <Legend items={ns.map((n, i) => ({ label: `${n} holdings`, color: RAMP[i % RAMP.length] }))} />
       <XY x={{ domain: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1], fmt: (v) => v.toFixed(2), label: "Average pairwise correlation (ρ)" }} y={{ domain: [0, vol * 1.1], fmt: (v) => pct(v, 0), label: "Portfolio volatility" }}>
         {(sx, sy) => (
@@ -395,7 +446,7 @@ function Fig8({ p, emp, ...f }: FigProps) {
   const dx = niceTicks(-lim, lim, 6), dy = niceTicks(-limY, limY, 6);
   const xd: [number, number] = [dx[0], dx[dx.length - 1]], yd: [number, number] = [dy[0], dy[dy.length - 1]];
   return (
-    <Frame {...f} subtitle={f.subtitle || `Daily total returns, ${date(emp.from)} – ${date(emp.to)}; ordinary least squares fit`} source="Source: Yahoo Finance adjusted closes; CALC.">
+    <Frame {...f} subtitle={f.subtitle || `Daily total returns, ${date(emp.from)} to ${date(emp.to)}; ordinary least squares fit`} source="Source: Yahoo Finance adjusted closes; CALC.">
       <div style={{ position: "relative" }}>
         <XY h={380} x={{ domain: xd, ticks: dx, fmt: (v) => pct(v, 0), label: `${bench} daily return`, grid: true }} y={{ domain: yd, ticks: dy, fmt: (v) => pct(v, 0), label: `${stock} daily return` }}>
           {(sx, sy) => (
@@ -409,7 +460,7 @@ function Fig8({ p, emp, ...f }: FigProps) {
         </XY>
         <div style={{ position: "absolute", left: 74, top: 18, background: "rgba(255,255,255,0.94)", border: `1px solid ${C.grid}`, borderRadius: 6, padding: "10px 14px", fontSize: 12.5, lineHeight: 1.7 }}>
           <div style={{ fontWeight: 700, color: C.burgundy }}><TeX src={`R_{\\text{${stock}}} = ${(alpha * 100).toFixed(2)}\\% + ${beta.toFixed(2)}\\,R_{\\text{${bench}}}`} /></div>
-          <div>Beta <b>{beta.toFixed(2)}</b> · R² <b>{r2.toFixed(2)}</b> · n = <b>{n.toLocaleString("en-US")}</b> days</div>
+          <div>Beta <b>{beta.toFixed(2)}</b>, R² <b>{r2.toFixed(2)}</b>, n = <b>{n.toLocaleString("en-US")}</b> days</div>
         </div>
       </div>
     </Frame>
@@ -468,7 +519,7 @@ export function SplitBars({ p, big = false }: { p: Params; big?: boolean }) {
   );
   return (
     <div>
-      <Legend items={[{ label: `Asset A · ${pct(s.vA, 0)} volatility`, color: C.navy, box: true }, { label: `Asset B · ${pct(s.vB, 0)} volatility`, color: C.sky, box: true }]} />
+      <Legend items={[{ label: `Asset A, ${pct(s.vA, 0)} volatility`, color: C.navy, box: true }, { label: `Asset B, ${pct(s.vB, 0)} volatility`, color: C.sky, box: true }]} />
       {row("Share of capital", s.wA, s.wB)}
       {row("Share of portfolio risk (variance)", s.rcA, s.rcB)}
     </div>
@@ -510,7 +561,7 @@ function RCBars({ names, rc, title, vol }: { names: string[]; rc: number[]; titl
 function Fig11({ p, emp, ...f }: FigProps) {
   const tech = strs(p, "tech", ["NVDA", "AMD", "AVGO", "MSFT", "META"]), cross = strs(p, "cross", ["SPY", "VEA", "IWM", "IEF", "GLD"]);
   return (
-    <Frame {...f} subtitle={f.subtitle || (emp ? `Equal 20% capital weights; contribution to variance from the daily covariance matrix, ${date(emp.from)} – ${date(emp.to)}` : "")} source={emp ? "Source: Yahoo Finance adjusted closes; CALC. Negative values reduce portfolio variance." : undefined}>
+    <Frame {...f} subtitle={f.subtitle || (emp ? `Equal 20% capital weights; contribution to variance from the daily covariance matrix, ${date(emp.from)} to ${date(emp.to)}` : "")} source={emp ? "Source: Yahoo Finance adjusted closes; CALC. Negative values reduce portfolio variance." : undefined}>
       <NeedsData emp={emp} />
       {emp && <><Legend items={[{ label: "Capital weight", color: C.gray, box: true }, { label: "Contribution to portfolio variance", color: C.navy, box: true }]} />
         <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -627,7 +678,7 @@ function Fig15({ p, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `Two hypothetical one-day loss distributions with the same 95% VaR (${usd(V)}): normal vs fat-tailed (Student-t, 3 d.f.), both properly normalized`}
       note={f.note || "Expected Shortfall in closed form: normal σ·φ(z)/α; Student-t s·((ν + t²)/(ν − 1))·f(t)/α, α = 5%."}>
-      <Legend items={[{ label: `Normal · ES ${usd(d.normal.es)}`, color: C.teal }, { label: `Fat-tailed · ES ${usd(d.fat.es)}`, color: C.navy }]} />
+      <Legend items={[{ label: `Normal, ES ${usd(d.normal.es)}`, color: C.teal }, { label: `Fat-tailed, ES ${usd(d.fat.es)}`, color: C.navy }]} />
       <XY h={320} x={{ domain: [xs[0], xs[xs.length - 1]], fmt: usd, label: "One-day loss" }} y={{ domain: [0, ymax], ticks: [], hide: true, label: "Probability" }}>
         {(sx, sy) => (
           <>
@@ -659,14 +710,14 @@ function Fig16({ p, emp, ...f }: FigProps) {
   const { t, v } = emp.roll; const pts = t.map((x, i) => [x, v[i]] as [number, number | null]).filter((q): q is [number, number] => q[1] != null);
   const last = pts[pts.length - 1], years = niceTicks(new Date(pts[0][0]).getUTCFullYear(), new Date(last[0]).getUTCFullYear(), 7).map((y) => Date.UTC(y, 0, 1)).filter((x) => x >= pts[0][0] && x <= last[0]);
   return (
-    <Frame {...f} subtitle={f.subtitle || `12-month rolling correlation of monthly total returns, ${a} vs ${b}, ${mon(pts[0][0])} – ${mon(last[0])}`} source="Source: Yahoo Finance adjusted closes; CALC.">
+    <Frame {...f} subtitle={f.subtitle || `12-month rolling correlation of monthly total returns, ${a} vs ${b}, ${mon(pts[0][0])} to ${mon(last[0])}`} source="Source: Yahoo Finance adjusted closes; CALC.">
       <XY h={330} m={{ t: 34, r: 60, b: 30, l: 44 }} x={{ domain: [pts[0][0], last[0]], ticks: years, fmt: (x) => String(new Date(x).getUTCFullYear()) }} y={{ domain: [-1, 1], ticks: [-1, -0.5, 0, 0.5, 1], fmt: (x) => x.toFixed(1) }} zero>
         {(sx, sy, _iw, ih) => (
           <>
             {(() => { let prev = -1e9, lvl = 0; return REGIMES.map(([s0, s1, lab]) => {
               const x0 = Math.max(sx(Date.parse(s0)), 0), x1 = Math.min(sx(Date.parse(s1)), sx(last[0])), mid = (x0 + x1) / 2;
               lvl = mid - prev < 120 ? 1 - lvl : 0; prev = mid;
-              return x1 > 0 ? <g key={lab}><rect x={x0} y={0} width={Math.max(2, x1 - x0)} height={ih} fill={C.gold} fillOpacity={0.15} /><text x={mid} y={lvl ? -20 : -6} textAnchor="middle" fontSize={10} fontWeight={700} fill="#9a7020">{lab}</text></g> : null;
+              return x1 > 0 ? <g key={lab}><rect x={x0} y={0} width={Math.max(2, x1 - x0)} height={ih} fill={C.gold} fillOpacity={0.15} /><text x={mid} y={lvl ? -20 : -6} textAnchor="middle" fontSize={10.5} fontWeight={600} fill={C.sub}>{lab}</text></g> : null;
             }); })()}
             <path d={path(pts.map(([x, y]) => [sx(x), sy(y)]))} stroke={C.navy} strokeWidth={2} fill="none" />
             <circle cx={sx(last[0])} cy={sy(last[1])} r={4} fill={C.navy} />
@@ -693,7 +744,7 @@ function Fig17({ p, emp, ...f }: FigProps) {
   const gmax = Math.max(...cols.flatMap(([, r]) => r.growth)) * 1.05, gmin = Math.min(...cols.flatMap(([, r]) => r.growth)) * 0.95;
   const yrs = niceTicks(new Date(emp.from).getUTCFullYear(), new Date(emp.to).getUTCFullYear(), 6).map((y) => Date.UTC(y, 0, 1)).filter((x) => x >= emp.from && x <= emp.to);
   return (
-    <Frame {...f} subtitle={f.subtitle || `${date(emp.from)} – ${date(emp.to)} · daily rebalanced equal weights · total return · risk-free: 3-month T-bill (avg ${pct(emp.rfMean)})`}
+    <Frame {...f} subtitle={f.subtitle || `${date(emp.from)} to ${date(emp.to)}, daily rebalanced equal weights, total return, risk-free: 3-month T-bill (avg ${pct(emp.rfMean)})`}
       source="Source: Yahoo Finance adjusted closes (dividends reinvested), FRED DTB3; CALC. VaR / ES: historical, daily, 95%." note={f.note}>
       <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 14 }}>Growth of {usd(cap)}</div>
       <XY h={170} m={{ t: 8, r: 150, b: 22, l: 58 }} x={{ domain: [emp.from, emp.to], ticks: yrs, fmt: (x) => String(new Date(x).getUTCFullYear()) }} y={{ domain: [gmin, gmax], ticks: niceTicks(gmin, gmax, 4), fmt: (v) => usd(v * cap) }}>
@@ -714,7 +765,7 @@ function Fig17({ p, emp, ...f }: FigProps) {
         {(["Performance", "Risk"] as const).map((sec, si) => (
           <table key={sec} style={{ flex: 1, borderCollapse: "collapse", fontSize: 11.5 }}>
             <thead>
-              <tr><th style={{ textAlign: "left", padding: "5px 4px", borderBottom: `1.5px solid ${C.navy}`, fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase" }}>{sec}</th>
+              <tr><th style={{ textAlign: "left", padding: "5px 4px", borderBottom: `1.5px solid ${C.navy}`, fontSize: 11.5 }}>{sec}</th>
                 {cols.map(([nm, , c]) => <th key={nm} style={{ textAlign: "right", padding: "5px 4px", borderBottom: `1.5px solid ${C.navy}`, color: c, fontSize: 11, whiteSpace: "nowrap" }}>{nm === "Technology" ? "Tech" : nm === "Cross-asset" ? "Cross" : nm}</th>)}</tr>
             </thead>
             <tbody>{rows[si].map(([lab, fn]) => (
@@ -734,7 +785,7 @@ function Fig18({ emp, ...f }: FigProps) {
   const all = emp.sweep.flatMap((s) => s.pts.map((q) => q.vol)), t = niceTicks(Math.min(...all) * 0.85, Math.max(...all) * 1.05, 5);
   const cs = [C.navy, C.gold, C.teal];
   return (
-    <Frame {...f} subtitle={f.subtitle || `Equal-weight technology portfolio with 0–100% moved into each asset; annualized volatility of daily returns, ${date(emp.from)} – ${date(emp.to)}`}
+    <Frame {...f} subtitle={f.subtitle || `Equal-weight technology portfolio with 0–100% moved into each asset; annualized volatility of daily returns, ${date(emp.from)} to ${date(emp.to)}`}
       note={f.note || "The historical minimum is not a recommended allocation or a prediction of future risk."} source="Source: Yahoo Finance adjusted closes; CALC.">
       <Legend items={emp.sweep.map((s, i) => ({ label: `Technology → ${s.hedge}`, color: cs[i % cs.length] }))} />
       <XY h={330} x={{ domain: [0, 1], ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], fmt: (v) => pct(v, 0), label: "Allocation moved out of technology" }} y={{ domain: [t[0], t[t.length - 1]], ticks: t, fmt: (v) => pct(v, 0), label: "Portfolio volatility" }}>
@@ -795,41 +846,44 @@ function FormulaFig({ p, ...f }: FigProps) {
 }
 
 // ── Cover & Note ───────────────────────────────────────────────────────────
-const COVER_TICKERS = ["NVDA", "AMD", "AVGO", "MSFT", "META"];
-const COVER_FALLBACK = [[1, .66, .64, .60, .51], [.66, 1, .57, .49, .44], [.64, .57, 1, .52, .43], [.60, .49, .52, 1, .56], [.51, .44, .43, .56, 1]];
 export function Cover({ p, brand, emp }: { p: Params; brand: Brand; emp: Empirical | null }) {
-  const navy = "#0b1f3f";
+  const navy = "#0a1d3b";
   const serif = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif";
-  const m = emp?.techCorr?.length === 5 ? emp.techCorr : COVER_FALLBACK;
-  const names = emp ? strs(p, "tech", COVER_TICKERS) : COVER_TICKERS;
-  const yr0 = emp ? new Date(emp.from).getUTCFullYear() : 2020, yr1 = emp ? new Date(emp.to).getUTCFullYear() : 2026;
-  const cs = 50, gap = 3, lw = 44, top = 8;
-  const fill = (v: number) => `rgba(163,196,240,${(0.1 + 0.9 * Math.max(0, Math.min(1, (v - 0.35) / 0.4))).toFixed(3)})`;
+  const m = emp?.allCorr ?? null, raw = emp?.allNames ?? ["NVDA", "AMD", "AVGO", "MSFT", "META", "SPY", "VEA", "IWM", "IEF", "GLD"];
+  const N = raw.length, nT = emp ? strs(p, "tech", raw.slice(0, 5)).length : 5;
+  // Cross-asset first, technology last, so the bright technology cluster sits in the open right-hand side.
+  const ord = [...Array.from({ length: N - nT }, (_, k) => nT + k), ...Array.from({ length: nT }, (_, k) => k)];
+  const names = ord.map((k) => raw[k]);
+  const cs = 52, x0 = 236, y0 = -146;
+  const val = (i: number, j: number) => { const a = ord[i], b = ord[j]; return m ? m[a][b] : a === b ? 1 : (a < nT) === (b < nT) ? 0.55 : 0.2; };
   return (
     <div style={{ width: W, height: 410, background: navy, position: "relative", overflow: "hidden", fontFamily: SELL, color: "#fff" }}>
-      <div style={{ position: "absolute", left: 44, top: 56, width: 330 }}>
-        <div style={{ fontSize: 10.5, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>{p.kicker || "Portfolio analysis"}</div>
-        <div style={{ fontFamily: serif, fontSize: 33, lineHeight: 1.12, marginTop: 16 }}>{(() => { const t = p.title || "A Beginner's Guide to Quantitative Portfolio Analysis (+ Free Analytics Tool)"; const mm = t.match(/^(.*?)\s*(\([^)]*\))$/); return mm ? <>{mm[1]} <span style={{ whiteSpace: "nowrap" }}>{mm[2]}</span></> : t; })()}</div>
-        <div style={{ fontSize: 14, lineHeight: 1.45, marginTop: 16, color: "rgba(255,255,255,0.7)" }}>{p.subtitle || "What the horse taught investors in 1908."}</div>
-      </div>
-      <div style={{ position: "absolute", right: 40, top: 46 }}>
-        <svg width={lw + 5 * cs} height={top + 5 * cs + 26} style={{ fontFamily: SELL, display: "block" }}>
-          {m.map((row, i) => row.map((v, j) => j > i ? null : (
-            <g key={`${i}${j}`}>
-              <rect x={lw + j * cs} y={top + i * cs} width={cs - gap} height={cs - gap} fill={i === j ? "rgba(255,255,255,0.06)" : fill(v)} />
-              <text x={lw + j * cs + (cs - gap) / 2} y={top + i * cs + (cs - gap) / 2 + 4} textAnchor="middle" fontSize={11.5} fill={i === j ? "rgba(255,255,255,0.35)" : v > 0.55 ? navy : "#fff"} fontWeight={i === j ? 400 : 600} style={{ fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</text>
+      <svg width={W} height={410} style={{ position: "absolute", inset: 0 }}>
+        {names.map((_, i) => names.map((__, j) => {
+          const v = val(i, j), tech = ord[i] < nT && ord[j] < nT;
+          const a = i === j ? 0.05 : tech ? 0.3 + 0.75 * Math.min(1, Math.abs(v)) : 0.04 + 0.3 * Math.min(1, Math.abs(v));
+          return (
+            <g key={`${i}-${j}`}>
+              <rect x={x0 + j * cs} y={y0 + i * cs} width={cs - 2} height={cs - 2} fill={v < 0 ? `rgba(200,205,215,${a * 0.6})` : tech ? `rgba(176,204,242,${Math.min(1, a)})` : `rgba(150,186,234,${a})`} />
+              {m && <text x={x0 + j * cs + (cs - 2) / 2} y={y0 + i * cs + (cs - 2) / 2 + 4} textAnchor="middle" fontSize={11} fill={tech && i !== j ? "#0a1d3b" : "rgba(255,255,255,0.3)"} fontWeight={tech && i !== j ? 600 : 400} style={{ fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</text>}
             </g>
-          )))}
-          {names.map((n, i) => <text key={`r${n}`} x={lw - 8} y={top + i * cs + (cs - gap) / 2 + 4} textAnchor="end" fontSize={10} fill="rgba(255,255,255,0.6)" letterSpacing="0.06em">{n}</text>)}
-          {names.map((n, j) => <text key={`c${n}`} x={lw + j * cs + (cs - gap) / 2} y={top + 5 * cs + 14} textAnchor="middle" fontSize={10} fill="rgba(255,255,255,0.6)" letterSpacing="0.06em">{n}</text>)}
-        </svg>
-        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.45)", marginLeft: lw, marginTop: 2 }}>Correlation of daily returns, {yr0}–{yr1}</div>
+          );
+        }))}
+        {names.map((n, i) => <text key={n} x={x0 - 8} y={y0 + i * cs + (cs - 2) / 2 + 3} textAnchor="end" fontSize={9.5} fill="rgba(255,255,255,0.4)">{n}</text>)}
+      </svg>
+      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(90deg, ${navy} 0%, ${navy} 38%, rgba(10,29,59,0.86) 50%, rgba(10,29,59,0.2) 68%, rgba(10,29,59,0) 82%)` }} />
+      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(0deg, ${navy} 0%, rgba(10,29,59,0) 22%)` }} />
+      <div style={{ position: "absolute", left: 44, top: 60, width: 330 }}>
+        <div style={{ fontSize: 13, color: "rgba(255,255,255,0.6)" }}>{p.kicker || "Portfolio analysis"}</div>
+        <div style={{ fontFamily: serif, fontSize: 34, lineHeight: 1.1, marginTop: 14 }}>{(() => { const tt = p.title || "A Beginner's Guide to Quantitative Portfolio Analysis (+ Free Analytics Tool)"; const mm = tt.match(/^(.*?)\s*(\([^)]*\))$/); return mm ? <>{mm[1]} <span style={{ whiteSpace: "nowrap" }}>{mm[2]}</span></> : tt; })()}</div>
+        <div style={{ fontSize: 14.5, lineHeight: 1.45, marginTop: 16, color: "rgba(255,255,255,0.72)" }}>{p.subtitle || "What the horse taught investors in 1908."}</div>
       </div>
-      <div style={{ position: "absolute", left: 44, right: 40, bottom: 26, display: "flex", alignItems: "center", gap: 10, borderTop: "1px solid rgba(255,255,255,0.14)", paddingTop: 14 }}>
+      <div style={{ position: "absolute", left: 44, bottom: 28, display: "flex", alignItems: "center", gap: 10 }}>
         {brand.showLogo && <span style={{ display: "inline-flex", width: 22, height: 22, alignItems: "center", justifyContent: "center" }}><span style={{ transform: "scale(0.72)", display: "inline-flex" }}><CrossAssetLogo variant="mark" color="light" /></span></span>}
         <span style={{ fontSize: 12, fontWeight: 600 }}>{brand.tagline}</span>
-        {p.date && <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginLeft: "auto" }}>{p.date}</span>}
+        {p.date && <span style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginLeft: 8 }}>{p.date}</span>}
       </div>
+      {m && emp && <div style={{ position: "absolute", right: 22, bottom: 14, fontSize: 9.5, color: "rgba(255,255,255,0.45)" }}>Correlation of daily returns, {new Date(emp.from).getUTCFullYear()} to {new Date(emp.to).getUTCFullYear()}</div>}
     </div>
   );
 }
@@ -837,9 +891,9 @@ export function NoteCard({ p, brand, fig10 }: { p: Params; brand: Brand; fig10: 
   const s = riskSplit(fig10);
   return (
     <div style={{ width: 540, height: 675, background: "#fff", fontFamily: FONT, color: C.navy, padding: "44px 40px 30px", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
-      <div style={{ fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", color: C.sub, fontWeight: 700 }}>{p.kicker || "Portfolio analysis"}</div>
-      <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.15, marginTop: 14, letterSpacing: "-0.02em" }}>{p.line1 || `Two investments. ${Math.round(s.wA * 100)}% of your money in each.`}</div>
-      <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.15, marginTop: 10, color: C.blue, letterSpacing: "-0.02em" }}>{p.line2 || `One is responsible for ${Math.round(s.rcA * 100)}% of your portfolio's risk.`}</div>
+      <div style={{ fontSize: 13, color: C.sub, fontWeight: 600 }}>{p.kicker || "Portfolio analysis"}</div>
+      <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 14, letterSpacing: "-0.02em" }}>{p.line1 || `Two investments. ${Math.round(s.wA * 100)}% of your money in each.`}</div>
+      <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 10, color: C.blue, letterSpacing: "-0.02em" }}>{p.line2 || `One is responsible for ${Math.round(s.rcA * 100)}% of your portfolio's risk.`}</div>
       <div style={{ marginTop: 34 }}><SplitBars p={fig10} big /></div>
       <div style={{ marginTop: "auto", display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `1px solid ${C.grid}`, paddingTop: 12, fontSize: 11, color: C.sub }}>
         <span>{p.footer || `Asset A ${pct(s.vA, 0)} vol, Asset B ${pct(s.vB, 0)} vol, uncorrelated`}</span>
@@ -870,7 +924,7 @@ export function DataTable({ cols, rows, align, highlight, total, barColor = C.na
   return (
     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 * k, fontFamily: FONT }}>
       <thead><tr style={{ borderTop: `2px solid ${C.navy}`, borderBottom: `1px solid ${C.navy}` }}>
-        {cols.map((c, j) => <th key={j} style={{ textAlign: al(j), padding: `${8 * k}px 12px`, fontSize: 10.5 * k, letterSpacing: "0.09em", textTransform: "uppercase", color: C.sub, fontWeight: 700, whiteSpace: "nowrap" }}>{c}</th>)}
+        {cols.map((c, j) => <th key={j} style={{ textAlign: al(j), padding: `${8 * k}px 12px`, fontSize: 11.5 * k, color: C.sub, fontWeight: 700, whiteSpace: "nowrap" }}>{c}</th>)}
       </tr></thead>
       <tbody>{rows.map((r, i) => (
         <tr key={i} style={{ borderBottom: `1px solid ${C.grid}`, background: highlight?.includes(i) ? "#eef3fc" : undefined, boxShadow: highlight?.includes(i) ? `inset 3px 0 0 ${C.blue}` : undefined }}>{r.map((c, j) => cell(c, j))}</tr>
@@ -930,7 +984,7 @@ function T5({ p, ...f }: FigProps) {
       <div style={{ display: "flex", gap: 14, marginTop: 14 }}>
         {[["Monthly Sharpe", `${m.toFixed(1)}% / ${(s2.sd * 100).toFixed(2)}%`, s2.sharpe], ["Monthly Sortino", `${m.toFixed(1)}% / ${(s2.dd * 100).toFixed(2)}%`, s2.sortino]].map(([a, b, c]) => (
           <div key={a as string} style={{ flex: 1, background: C.tint, borderRadius: 6, padding: "10px 14px" }}>
-            <div style={{ fontSize: 11, color: C.sub, textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}>{a as string}</div>
+            <div style={{ fontSize: 12, color: C.sub, fontWeight: 600 }}>{a as string}</div>
             <div style={{ fontSize: 13, marginTop: 2 }}>{b as string} = <b style={{ fontSize: 18 }}>{(c as number).toFixed(2)}</b></div>
           </div>
         ))}
@@ -960,7 +1014,7 @@ function T7({ p, ...f }: FigProps) {
 
 export const RENDER: Record<string, (props: FigProps) => ReactNode> = {
   t1: T1, t2: T2, t3: T3, t4: T4, t5: T5, t6: T6, t7: T7,
-  f1: Fig1, f2: Fig2, f3: Fig3, f4: Fig4, f5: Fig5, f6: Fig6, f7: Fig7, f8: Fig8, f9: Fig9, f10: Fig10,
+  f1: Fig1, f2: Fig2, f3: Fig3, f3g: Fig3Anim, f4: Fig4, f5: Fig5, f6: Fig6, f7: Fig7, f8: Fig8, f9: Fig9, f10: Fig10,
   f11: Fig11, f12: Fig12, f13: Fig13, f14: Fig14, f15: Fig15, f16: Fig16, f17: Fig17, f18: Fig18, f19: Fig19, formula: FormulaFig,
 };
 export { mean };

@@ -11,7 +11,7 @@ export const refsFor = (c: EmpCfg) => [...new Set([...c.tech, ...c.cross, c.benc
 
 export interface Empirical {
   from: number; to: number; nDays: number; rfMean: number;
-  techCorr: number[][]; crossCorr: number[][]; techAvg: number; crossAvg: number;
+  techCorr: number[][]; crossCorr: number[][]; allCorr: number[][]; allNames: string[]; techAvg: number; crossAvg: number;
   techRC: number[]; crossRC: number[]; techVol: number; crossVol: number;
   beta: { x: number[]; y: number[]; alpha: number; beta: number; r2: number; n: number };
   roll: { t: number[]; v: (number | null)[]; from: number; to: number };
@@ -60,7 +60,7 @@ export function computeEmpirical(raw: RawSeries[], cfg: EmpCfg): Empirical {
 
   return {
     from: dates[0], to: dates[dates.length - 1], nDays: rDates.length, rfMean: mean(rf) * 252,
-    techCorr: tc, crossCorr: xc, techAvg: avgOff(tc), crossAvg: avgOff(xc),
+    techCorr: tc, crossCorr: xc, allCorr: corrMatrix([...T, ...X]), allNames: [...cfg.tech, ...cfg.cross], techAvg: avgOff(tc), crossAvg: avgOff(xc),
     techRC: tRC.rc, crossRC: xRC.rc, techVol: tRC.vol, crossVol: xRC.vol,
     beta: { x: M, y: col(cfg.betaStock), ...reg },
     roll: { t: me.dates.slice(1), v: rv, from: me.dates[0], to: me.dates[me.dates.length - 1] },
