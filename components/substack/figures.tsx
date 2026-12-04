@@ -17,8 +17,8 @@ export const W = 728;
 /** Notes format: the feed shows images ~475px wide, so type is enlarged and plots made taller. */
 export const Format = createContext<{ k: number; tall: number }>({ k: 1, tall: 1 });
 export const C = {
-  navy: "#0b2f5b", navy2: "#1f4778", blue: "#2b5d9b", sky: "#a3bddd", gold: "#9a9a9a", teal: "#6e97c8", burgundy: "#0b2f5b",
-  gray: "#bfbfbf", grid: "#e3e3e3", sub: "#595959", axis: "#7f7f7f", paper: "#ffffff", tint: "#f4f6f9", ink: "#141414",
+  navy: "#0d2747", navy2: "#1e4573", blue: "#2f63a3", sky: "#9ab9df", gold: "#9aa0a8", teal: "#5d8fc9", burgundy: "#0d2747",
+  gray: "#c4c8ce", grid: "#e6e8eb", sub: "#141414", muted: "#6b6f76", axis: "#8a9099", paper: "#ffffff", tint: "#f4f6f9", ink: "#141414",
 };
 export const FONT = STYLES.crossasset.font;
 const SELL = "'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -49,16 +49,15 @@ export function Frame({ num: n, title, subtitle, note, source, brand, children }
   const src = (source ?? `Source: CALC (hypothetical inputs).`).replace("CALC", calc);
   return (
     <div style={{ width: W, background: C.paper, padding: "24px 32px 16px", fontFamily: SELL, color: C.ink, boxSizing: "border-box" }}>
-      {n && <div style={{ fontSize: 11.5 * k, color: C.sub, marginBottom: 3 }}>Exhibit {n}</div>}
       <div style={{ fontSize: 18 * k, fontWeight: 700, lineHeight: 1.3, color: C.ink, letterSpacing: "-0.005em" }}>{title}</div>
-      {subtitle && <div style={{ fontSize: 12 * k, color: C.sub, marginTop: 4, lineHeight: 1.45 }}>{subtitle}</div>}
+      {subtitle && <div style={{ fontSize: 12.5 * k, color: C.ink, marginTop: 4, lineHeight: 1.45 }}>{subtitle}</div>}
       <div style={{ marginTop: 16 }}>{children}</div>
-      <div style={{ borderTop: `1px solid ${C.gray}`, marginTop: 14, paddingTop: 7, display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, fontSize: 10 * k, color: C.sub, lineHeight: 1.5 }}>
-        <div style={{ maxWidth: 500 }}>{note && <div>{note}</div>}{src && <div>{src}</div>}</div>
+      <div style={{ borderTop: `1px solid ${C.gray}`, marginTop: 14, paddingTop: 7, display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, fontSize: 10 * k, color: C.muted, lineHeight: 1.5 }}>
+        <div style={{ maxWidth: 500 }}>{note && <div>{note}</div>}{src && <div>{n && <span>Exhibit {n}. </span>}{src}</div>}</div>
         {brand.show && (
           <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
             {brand.showLogo && <span style={{ display: "inline-flex", width: 18, height: 18, alignItems: "center", justifyContent: "center", overflow: "visible" }}><span style={{ transform: "scale(0.6)", display: "inline-flex" }}><CrossAssetLogo variant="mark" color="dark" /></span></span>}
-            <span style={{ fontWeight: 600, color: C.navy, fontSize: 10.5 * k }}>{brand.tagline}</span>
+            <span style={{ fontWeight: 600, color: C.ink, fontSize: 10.5 * k }}>{brand.tagline}</span>
           </div>
         )}
       </div>
@@ -86,7 +85,7 @@ function XY({ w = W - 64, h: h0 = 330, m: m0 = { t: 12, r: 18, b: 42, l: 54 }, x
   const xt = x.ticks ?? niceTicks(x.domain[0], x.domain[1]).filter(inside(x.domain)), yt = y.ticks ?? niceTicks(y.domain[0], y.domain[1]).filter(inside(y.domain));
   const fx = x.fmt ?? String, fy = y.fmt ?? String;
   return (
-    <svg width={w} height={h} style={{ display: "block", fontFamily: FONT, overflow: "visible" }}>
+    <svg width={w} height={h} style={{ display: "block", fontFamily: SELL, overflow: "visible" }}>
       <g transform={`translate(${m.l},${m.t})`}>
         {y.grid !== false && yt.map((v) => <line key={`gy${v}`} x1={0} x2={iw} y1={sy(v)} y2={sy(v)} stroke={C.grid} />)}
         {x.grid && xt.map((v) => <line key={`gx${v}`} y1={0} y2={ih} x1={sx(v)} x2={sx(v)} stroke={C.grid} />)}
@@ -117,8 +116,8 @@ function Legend({ items }: { items: { label: string; color: string; dash?: boole
 }
 function Callout({ children, color = C.navy }: { children: ReactNode; color?: string }) {
   const { k } = useContext(Format);
-  void color;
-  return <div style={{ fontSize: 12.5 * k, lineHeight: 1.5, marginTop: 12, color: C.ink }}>{children}</div>;
+  void color; void k; void children;
+  return null;
 }
 function NeedsData({ emp }: { emp: Empirical | null }) {
   if (emp) return null;
@@ -150,7 +149,7 @@ function Donut({ title, names, subs, colors }: { title: string; names: string[];
           </g>
         );
       })}
-      <text x={cx} y={cy - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={C.navy}>{title}</text>
+      <text x={cx} y={cy - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={C.ink}>{title}</text>
       <text x={cx} y={cy + 12} textAnchor="middle" fontSize={10} fill={C.sub}>{n} holdings</text>
       <text x={cx} y={cy + 25} textAnchor="middle" fontSize={10} fill={C.sub}>{Math.round(100 / n)}% each</text>
     </svg>
@@ -181,7 +180,7 @@ function Fig2({ p, ...f }: FigProps) {
           return (
             <div key={i} style={{ width: 212 }}>
               <div style={{ textAlign: "center", fontSize: 12.5, fontWeight: 700 }}>{names[i] ?? ""}</div>
-              <div style={{ textAlign: "center", fontSize: 12, color: C.blue, fontWeight: 600, marginBottom: 2 }}>ρ = {r.toFixed(2)}</div>
+              <div style={{ textAlign: "center", fontSize: 12, color: C.ink, fontWeight: 600, marginBottom: 2 }}>ρ = {r.toFixed(2)}</div>
               <XY w={212} h={212} m={{ t: 6, r: 6, b: 26, l: 26 }} x={{ domain: [-3.5, 3.5], ticks: [-3, 0, 3], label: "" }} y={{ domain: [-3.5, 3.5], ticks: [-3, 0, 3] }}>
                 {(sx, sy) => (
                   <>
@@ -272,10 +271,10 @@ function Fig4({ p, ...f }: FigProps) {
           const y = sy(rows.length - i - 0.5);
           return (
             <g key={i}>
-              <text x={-14} y={y - 2} textAnchor="end" fontSize={13} fontWeight={700} fill={C.navy}>ρ = {sgn(row.r, 2, "")}</text>
+              <text x={-14} y={y - 2} textAnchor="end" fontSize={13} fontWeight={700} fill={C.ink}>ρ = {sgn(row.r, 2, "")}</text>
               <text x={-14} y={y + 13} textAnchor="end" fontSize={10.5} fill={C.sub}>{row.r > 0.3 ? "stocks move together" : row.r < -0.3 ? "stocks move opposite" : "unrelated"}</text>
               <rect x={0} y={y - 16} width={sx(row.v)} height={32} rx={2} fill={row.v === max ? C.burgundy : C.navy} fillOpacity={row.v === max ? 1 : 0.35 + 0.65 * (row.v / max)} />
-              <text x={sx(row.v) + 8} y={y + 5} fontSize={13.5} fontWeight={700} fill={C.navy}>{usd(row.v)}</text>
+              <text x={sx(row.v) + 8} y={y + 5} fontSize={13.5} fontWeight={700} fill={C.ink}>{usd(row.v)}</text>
             </g>
           );
         })}
@@ -285,55 +284,134 @@ function Fig4({ p, ...f }: FigProps) {
   );
 }
 
-// Animated Exhibit 3 (GIF export). t runs 0 → 1; motion ends at 0.8 and the last fifth holds the conclusion.
+// Animated Exhibit 3: a short cartoon (GIF export). t runs 0 → 1; the last fifth holds the punchline.
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const ease = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(x));
-function pricePath(t: number, peak: number, end: number) { return t < 0.35 ? 100 + (peak - 100) * ease(t / 0.35) : peak + (end - peak) * ease((t - 0.35) / 0.45); }
-function Spark({ t, peak, end, w = 250 }: { t: number; peak: number; end: number; w?: number }) {
-  const h = 54, lo = 55, hi = 145, sx = (x: number) => (x / 0.8) * w, sy = (v: number) => h - ((v - lo) / (hi - lo)) * h;
-  const n = Math.max(2, Math.round(clamp01(t / 0.8) * 60)), pts = Array.from({ length: n }, (_, i) => { const x = (i / 59) * 0.8; return [sx(x), sy(pricePath(x, peak, end))]; });
-  const cur = pricePath(Math.min(t, 0.8), peak, end);
+const easeOut = (x: number) => 1 - (1 - clamp01(x)) ** 3;
+const INK = "#16202e", SKIN = "#f1cfae", HORSE = "#8a6447", HORSE_D = "#5e412d", MANE = "#3a281b";
+function Wheel({ cx, cy, r, spin, fill = INK }: { cx: number; cy: number; r: number; spin: number; fill?: string }) {
   return (
-    <svg width={w + 46} height={h + 6} style={{ overflow: "visible", display: "block", margin: "0 auto" }}>
-      <line x1={0} x2={w} y1={sy(100)} y2={sy(100)} stroke={C.grid} strokeDasharray="3 3" />
-      <path d={path(pts as [number, number][])} stroke={C.navy} strokeWidth={2} fill="none" />
-      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={3.5} fill={C.navy} />
-      <text x={pts[pts.length - 1][0] + 8} y={pts[pts.length - 1][1] + 4} fontSize={11} fontWeight={700} fill={C.ink}>${cur.toFixed(0)}</text>
-    </svg>
+    <g>
+      <circle cx={cx} cy={cy} r={r} fill={fill} stroke={INK} strokeWidth={2.5} />
+      <circle cx={cx} cy={cy} r={r - 5} fill="#f4f1ea" stroke={INK} strokeWidth={1.5} />
+      {[0, 45, 90, 135].map((a0) => { const a = ((a0 + spin) * Math.PI) / 180; return <line key={a0} x1={cx + (r - 5) * Math.cos(a)} y1={cy + (r - 5) * Math.sin(a)} x2={cx - (r - 5) * Math.cos(a)} y2={cy - (r - 5) * Math.sin(a)} stroke={INK} strokeWidth={1.6} />; })}
+      <circle cx={cx} cy={cy} r={3.5} fill={INK} />
+    </g>
+  );
+}
+function ToonCar({ t, spin, sooty }: { t: number; spin: number; sooty: number }) {
+  const hatT = clamp01((t - 0.36) / 0.16), hatY = -70 * Math.sin(Math.PI * hatT), hatR = hatT > 0 && hatT < 1 ? hatT * 360 : hatT >= 1 ? -14 : 0;
+  const body = sooty > 0 ? "#5b6472" : C.blue, scarf = Math.sin(t * 60) * 3;
+  return (
+    <g strokeLinejoin="round" strokeLinecap="round">
+      <path d={`M60 -86 C48 ${-90 + scarf} 38 ${-84 - scarf} 24 ${-88 + scarf}`} stroke={C.sky} strokeWidth={5} fill="none" />
+      <path d="M40 -60 L40 -88 C40 -95 47 -97 53 -94 L62 -60 Z" fill={C.navy} stroke={INK} strokeWidth={2.5} />
+      <rect x={60} y={-86} width={22} height={28} rx={6} fill={C.navy2} stroke={INK} strokeWidth={2.5} />
+      <circle cx={74} cy={-97} r={11} fill={sooty > 0 ? "#b9a594" : SKIN} stroke={INK} strokeWidth={2.5} />
+      <circle cx={79} cy={-99} r={3.6} fill="#fff" stroke={INK} strokeWidth={1.6} /><circle cx={71} cy={-99} r={3.6} fill="#fff" stroke={INK} strokeWidth={1.6} />
+      <path d={sooty > 0 ? "M70 -90 Q75 -93 80 -90" : "M70 -91 Q75 -88 80 -91"} stroke={INK} strokeWidth={1.8} fill="none" />
+      <g transform={`translate(0 ${hatY}) rotate(${hatR} 74 -112)`}>
+        <rect x={65} y={-125} width={18} height={15} fill={INK} /><rect x={61} y={-111} width={26} height={3.5} rx={1.5} fill={INK} />
+      </g>
+      <path d="M92 -70 L100 -82" stroke={INK} strokeWidth={2.5} /><ellipse cx={101} cy={-84} rx={6} ry={2.5} fill="none" stroke={INK} strokeWidth={2.2} />
+      <path d="M14 -28 C12 -50 24 -60 44 -60 L106 -60 C117 -60 122 -53 128 -49 L170 -45 C178 -44 180 -37 178 -28 Z" fill={body} stroke={INK} strokeWidth={2.5} />
+      <path d="M18 -40 L174 -40" stroke="#fff" strokeOpacity={0.35} strokeWidth={2} />
+      <path d="M16 -28 C18 -46 62 -46 64 -28 M114 -28 C116 -46 162 -46 164 -28" fill="none" stroke={INK} strokeWidth={2.5} />
+      <circle cx={176} cy={-38} r={5.5} fill="#fff" stroke={INK} strokeWidth={2} />
+      <path d="M6 -32 L14 -32" stroke={INK} strokeWidth={4} />
+      <Wheel cx={40} cy={-21} r={21} spin={spin} /><Wheel cx={140} cy={-21} r={21} spin={spin} />
+    </g>
+  );
+}
+function ToonCarriage({ t, phase, laugh, look }: { t: number; phase: number; laugh: number; look: number }) {
+  const legs = [[14, 0], [26, Math.PI], [60, Math.PI], [72, 0]] as const;
+  const bob = phase ? -Math.abs(Math.sin(phase)) * 3 : 0, nod = laugh ? Math.sin(t * 160) * 7 : 0;
+  const tail = Math.sin(t * 40) * 10, whip = Math.sin(t * 30) * 8;
+  return (
+    <g strokeLinejoin="round" strokeLinecap="round">
+      <path d="M112 -58 L134 -58" stroke={INK} strokeWidth={3} />
+      <path d="M128 -46 L128 -96 C128 -110 140 -116 156 -116 L210 -116 C222 -116 228 -108 228 -96 L228 -46 Z" fill={C.navy} stroke={INK} strokeWidth={2.5} />
+      <rect x={150} y={-104} width={40} height={26} rx={3} fill="#cfe0f3" stroke={INK} strokeWidth={2} />
+      <path d="M122 -118 L234 -118" stroke={INK} strokeWidth={4} />
+      <rect x={112} y={-80} width={18} height={24} rx={5} fill="#5d6b7c" stroke={INK} strokeWidth={2.2} />
+      <circle cx={121} cy={-89} r={9} fill={SKIN} stroke={INK} strokeWidth={2.2} />
+      <path d="M111 -94 C111 -106 131 -106 131 -94 Z M107 -94 L135 -94" fill={INK} stroke={INK} strokeWidth={2} />
+      <path d={`M114 -76 L100 -70 Q ${80 + whip} -96 ${60 + whip} -112`} stroke={INK} strokeWidth={1.6} fill="none" />
+      <Wheel cx={142} cy={-17} r={17} spin={phase * 40} fill={C.navy} /><Wheel cx={206} cy={-24} r={24} spin={phase * 28} fill={C.navy} />
+      <g transform={`translate(0 ${bob})`}>
+        <path d={`M82 -66 C${96 + tail} -58 ${100 + tail} -44 ${94 + tail * 1.4} -30`} stroke={MANE} strokeWidth={7} fill="none" />
+        {legs.map(([x, off], i) => { const a = phase ? Math.sin(phase + off) * 0.42 : 0; const x2 = x + Math.sin(a) * 40, y2 = -44 + Math.cos(a) * 40; return <g key={i}><path d={`M${x} -48 L${x2} ${y2 - bob}`} stroke={i % 3 ? HORSE_D : HORSE} strokeWidth={8} /><rect x={x2 - 5} y={y2 - bob - 3} width={10} height={5} rx={1.5} fill={INK} /></g>; })}
+        <ellipse cx={42} cy={-60} rx={44} ry={19} fill={HORSE} stroke={INK} strokeWidth={2.5} />
+        <path d="M30 -72 L112 -60" stroke={INK} strokeWidth={2} strokeOpacity={0.8} />
+        <g transform={`rotate(${look * 18 + nod} 6 -76)`}>
+          <path d="M12 -74 C4 -88 -4 -98 -12 -106 L-25 -98 C-18 -88 -6 -72 0 -60 Z" fill={HORSE} stroke={INK} strokeWidth={2.5} />
+          <path d="M-12 -106 C-2 -96 6 -86 12 -74" stroke={MANE} strokeWidth={6} fill="none" />
+          <path d="M-12 -114 C-22 -120 -44 -116 -56 -102 C-60 -95 -54 -90 -45 -92 C-34 -94 -22 -96 -10 -100 Z" fill={HORSE} stroke={INK} strokeWidth={2.5} />
+          <path d="M-16 -114 L-12 -128 L-7 -113 Z" fill={HORSE} stroke={INK} strokeWidth={2} />
+          {laugh ? <path d="M-33 -108 Q-29 -113 -25 -108" stroke={INK} strokeWidth={2.2} fill="none" /> : <><circle cx={-29} cy={-107} r={3.6} fill="#fff" stroke={INK} strokeWidth={1.5} /><circle cx={-30.5} cy={-107} r={1.8} fill={INK} /></>}
+          <circle cx={-51} cy={-99} r={1.6} fill={INK} />
+          {laugh ? <><path d="M-55 -94 C-48 -84 -38 -86 -36 -94 Z" fill={INK} /><rect x={-52} y={-94} width={9} height={3} fill="#fff" /></> : <path d="M-54 -93 L-42 -94" stroke={INK} strokeWidth={1.8} />}
+        </g>
+      </g>
+    </g>
+  );
+}
+function Ticker({ x, name, px }: { x: number; name: string; px: number }) {
+  const ch = px / 100 - 1;
+  return (
+    <g transform={`translate(${x} 12)`}>
+      <rect width={168} height={52} rx={4} fill="#fff" stroke={C.grid} strokeWidth={1.2} />
+      <text x={12} y={20} fontSize={11.5} fontWeight={600} fill={C.ink}>{name}</text>
+      <text x={12} y={41} fontSize={17} fontWeight={700} fill={C.ink} style={{ fontVariantNumeric: "tabular-nums" }}>${px.toFixed(2)}</text>
+      <text x={156} y={41} textAnchor="end" fontSize={12} fontWeight={700} fill={C.ink} style={{ fontVariantNumeric: "tabular-nums" }}>{Math.abs(ch) < 0.005 ? "0.0%" : `${ch > 0 ? "▲" : "▼"} ${Math.abs(ch * 100).toFixed(1)}%`}</text>
+    </g>
   );
 }
 function Fig3Anim({ p, t = 1, ...f }: FigProps) {
+  const Wd = W - 64, H = 300, G = 262;
   const notional = num(p, "notional", 10000);
-  const car = pricePath(Math.min(t, 0.8), 106, 62), cart = pricePath(Math.min(t, 0.8), 98, 138);
-  const pnlL = notional * (car / 100 - 1), pnlS = -notional * (cart / 100 - 1);
-  const running = t < 0.45, stall = clamp01((t - 0.45) / 0.1);
-  const carSpin = Math.min(t, 0.45) * 1600, carBob = running ? Math.sin(t * 90) * 1.1 : stall < 1 ? Math.sin(t * 260) * 1.4 * (1 - stall) : 0;
-  const puffs = [0, 1, 2, 3].map((i) => { const a = (t - 0.47 - i * 0.06) / 0.28; return a > 0 && a < 1 ? <circle key={i} cx={18 - a * 34} cy={74 - a * 30} r={4 + a * 11} fill={C.gray} fillOpacity={0.55 * (1 - a)} stroke="none" /> : null; });
-  const end = clamp01((t - 0.84) / 0.08);
-  const sgnUsd = (v: number) => `${v >= 0 ? "+" : "−"}$${Math.abs(Math.round(v)).toLocaleString("en-US")}`;
-  const Panel = (art: ReactNode, name: string, side: string, pnl: number, spark: ReactNode) => (
-    <div style={{ flex: 1, border: `1px solid ${C.grid}`, padding: "14px 14px 12px" }}>
-      <div style={{ display: "grid", placeItems: "center", height: 124 }}>{art}</div>
-      <div style={{ textAlign: "center", fontSize: 14, fontWeight: 700, color: C.ink, marginTop: 2 }}>{name}</div>
-      <div style={{ textAlign: "center", fontSize: 12, color: C.sub, marginBottom: 8 }}>{side} {usd(notional)}</div>
-      {spark}
-      <div style={{ display: "flex", justifyContent: "space-between", borderTop: `1px solid ${C.grid}`, marginTop: 10, paddingTop: 7, fontSize: 12.5 }}>
-        <span style={{ color: C.sub }}>Position P&amp;L</span><b style={{ color: C.ink, fontVariantNumeric: "tabular-nums" }}>{sgnUsd(pnl)}</b>
-      </div>
-    </div>
-  );
+  const carX = -210 + 330 * easeOut(t / 0.28), drive = t < 0.3;
+  const cough = t > 0.28 && t < 0.36, bang = clamp01((t - 0.36) / 0.12), sooty = t > 0.4 ? 1 : 0;
+  const shake = cough ? Math.sin(t * 420) * 2.5 : bang > 0 && bang < 1 ? Math.sin(t * 600) * 3 * (1 - bang) : 0;
+  const carSpin = Math.min(t, 0.3) * 2400;
+  const cartIn = clamp01((t - 0.42) / 0.2), cartX = 720 - 330 * easeOut(cartIn), trot = t > 0.42 && t < 0.62 ? t * 90 : 0;
+  const look = clamp01((t - 0.62) / 0.04), laugh = t > 0.66 && t < 0.82 ? 1 : 0;
+  const carPx = 100 - 38 * ease((t - 0.37) / 0.08), cartPx = 100 + 38 * ease((t - 0.64) / 0.1);
+  const pnl = notional * (carPx / 100 - 1) - notional * (cartPx / 100 - 1);
+  const fin = clamp01((t - 0.84) / 0.06);
+  const puffs = cough || (t > 0.4 && t < 0.84) ? [0, 1, 2].map((i) => { const a = ((t * 6 + i / 3) % 1); return <circle key={i} cx={carX + 2 - a * 26} cy={G - 34 - a * 26} r={4 + a * 9} fill="#9aa3ae" fillOpacity={0.55 * (1 - a)} />; }) : null;
+  const steam = t > 0.44 ? [0, 1].map((i) => { const a = ((t * 4 + i / 2) % 1); return <path key={i} d={`M${carX + 150 + Math.sin(a * 9) * 4} ${G - 52 - a * 34} q 4 -6 0 -12`} stroke="#c4cbd4" strokeWidth={3} fill="none" strokeOpacity={1 - a} />; }) : null;
   return (
     <Frame {...f}>
-      <div style={{ position: "relative" }}>
-        <div style={{ display: "flex", gap: 18 }}>
-          {Panel(<Car w={200} spin={carSpin} bob={carBob} extra={<g>{puffs}</g>} />, p.carName || "Motor Car Co.", "Long", pnlL, <Spark t={t} peak={106} end={62} />)}
-          {Panel(<Carriage w={200} spin={t * 1500} bob={Math.abs(Math.sin(t * 70)) * -2.2} />, p.carriageName || "Carriage Works Ltd.", "Short", pnlS, <Spark t={t} peak={98} end={138} />)}
-        </div>
-        <div style={{ position: "absolute", left: "50%", top: 92, transform: `translate(-50%, 0) scale(${0.96 + 0.04 * end})`, opacity: end, background: C.navy, color: "#fff", padding: "10px 18px", fontSize: 17, fontWeight: 700, whiteSpace: "nowrap", boxShadow: "0 6px 24px rgba(11,47,91,0.25)" }}>
-          Two positions. One bet. {sgnUsd(pnlL + pnlS)} combined.
-        </div>
-      </div>
-      <div style={{ fontSize: 12.5, color: C.ink, marginTop: 12, opacity: clamp01((t - 0.5) / 0.1) }}>{p.punchline || "Automobile adoption disappoints. The car stalls, the carriage maker rallies, and both positions lose."}</div>
+      <svg width={Wd} height={H} style={{ display: "block", fontFamily: SELL, overflow: "hidden" }}>
+        <rect width={Wd} height={G - 30} fill="#eaf1f8" />
+        {[[40, 130, 60, 92], [110, 112, 44, 110], [160, 140, 70, 82], [430, 120, 54, 104], [490, 98, 40, 126], [536, 132, 80, 90], [620, 116, 50, 106]].map(([x, y, w, h], i) => (
+          <g key={i}><rect x={x} y={y} width={w} height={h} fill="#d6e1ed" />{Array.from({ length: Math.floor(h / 22) }, (_, r) => <rect key={r} x={x + 8} y={y + 10 + r * 22} width={w - 16} height={7} fill="#e8eff6" />)}</g>
+        ))}
+        {[[120 + t * 40, 46], [470 + t * 30, 64]].map(([x, y], i) => <g key={i} fill="#fff"><ellipse cx={x} cy={y} rx={34} ry={11} /><ellipse cx={x + 18} cy={y - 8} rx={20} ry={11} /></g>)}
+        <rect y={G - 30} width={Wd} height={H - G + 30} fill="#d9dee5" />
+        <rect y={G - 32} width={Wd} height={4} fill="#c3cad3" />
+        {Array.from({ length: 9 }, (_, i) => <rect key={i} x={i * 80 + 10} y={G + 14} width={40} height={4} rx={2} fill="#fff" />)}
+        {drive && [0, 1, 2].map((i) => <path key={i} d={`M${carX - 30 - i * 10} ${G - 30 - i * 14} h -${40 + i * 12}`} stroke="#9aa3ae" strokeWidth={2.5} strokeLinecap="round" />)}
+        {puffs}
+        <g transform={`translate(${carX + shake} ${G})`}><ToonCar t={t} spin={carSpin} sooty={sooty} /></g>
+        {steam}
+        {bang > 0 && bang < 1 && <g transform={`translate(${carX + 95} ${G - 50}) scale(${0.4 + bang * 1.1})`} opacity={1 - bang * 0.9}>
+          {[[0, 0, 34], [-30, 10, 24], [30, 8, 26], [-14, -22, 22], [18, -24, 22]].map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r} fill="#aab2bc" stroke={INK} strokeWidth={2} />)}
+        </g>}
+        <g transform={`translate(${cartX} ${G})`}><ToonCarriage t={t} phase={trot} laugh={laugh} look={look} /></g>
+        {laugh > 0 && <g transform={`translate(${cartX - 128} ${G - 178})`}>
+          <rect width={84} height={32} rx={16} fill="#fff" stroke={INK} strokeWidth={2} /><path d="M58 31 L70 46 L66 31 Z" fill="#fff" stroke={INK} strokeWidth={2} /><rect x={59} y={28} width={8} height={5} fill="#fff" />
+          <text x={42} y={21} textAnchor="middle" fontSize={14} fontWeight={700} fill={INK}>Neigh.</text>
+        </g>}
+        <Ticker x={12} name={p.carName || "Motor Car Co."} px={carPx} />
+        <Ticker x={Wd - 180} name={p.carriageName || "Carriage Works Ltd."} px={cartPx} />
+        {fin > 0 && <g opacity={fin} transform={`translate(${Wd / 2} ${92 + (1 - fin) * 8})`}>
+          <rect x={-176} y={-24} width={352} height={48} rx={4} fill="#fff" stroke={INK} strokeWidth={1.5} />
+          <text x={0} y={-3} textAnchor="middle" fontSize={15} fontWeight={700} fill={INK}>Long the car, short the horse. Both lose.</text>
+          <text x={0} y={15} textAnchor="middle" fontSize={11.5} fill={INK} style={{ fontVariantNumeric: "tabular-nums" }}>Combined P&amp;L on {usd(notional)} each side: {pnl < 0 ? "−" : "+"}${Math.abs(Math.round(pnl)).toLocaleString("en-US")}</text>
+        </g>}
+      </svg>
     </Frame>
   );
 }
@@ -341,36 +419,44 @@ function Fig3Anim({ p, t = 1, ...f }: FigProps) {
 // ── Figure 5: correlation matrices ─────────────────────────────────────────
 function divColor(v: number) {
   const t = Math.max(-1, Math.min(1, v));
-  const mix = (a: number[], b: number[], k: number) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * k)).join(",")})`;
-  return t >= 0 ? mix([255, 255, 255], [11, 47, 91], t) : mix([255, 255, 255], [127, 127, 127], -t);
+  return rgbStr(divRgb(t));
+}
+const POS_STOPS: [number, number[]][] = [[0, [248, 250, 251]], [0.2, [214, 234, 226]], [0.45, [135, 190, 205]], [0.7, [56, 117, 178]], [1, [13, 39, 71]]];
+const rgbStr = (c: number[]) => `rgb(${c.map(Math.round).join(",")})`;
+function divRgb(t: number): number[] {
+  if (t < 0) { const k = Math.min(1, -t * 1.6); return [248 + (141 - 248) * k, 250 + (134 - 250) * k, 251 + (189 - 251) * k]; }
+  for (let i = 1; i < POS_STOPS.length; i++) { const [t1, c1] = POS_STOPS[i], [t0, c0] = POS_STOPS[i - 1]; if (t <= t1) { const k = (t - t0) / (t1 - t0); return c0.map((x, j) => x + (c1[j] - x) * k); } }
+  return POS_STOPS[POS_STOPS.length - 1][1];
+}
+const darkCell = (v: number) => { const [r, g, b] = divRgb(v); return 0.299 * r + 0.587 * g + 0.114 * b < 150;
 }
 function Matrix({ m, names, title, avg }: { m: number[][]; names: string[]; title: string; avg: number }) {
   const cs = 50, lw = 46;
   return (
     <div>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, marginLeft: lw }}>{title}</div>
-      <svg width={lw + cs * names.length} height={22 + cs * names.length} style={{ fontFamily: FONT }}>
-        {names.map((n, j) => <text key={`c${n}`} x={lw + j * cs + cs / 2} y={14} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={C.navy}>{n}</text>)}
+      <svg width={lw + cs * names.length} height={22 + cs * names.length} style={{ fontFamily: SELL }}>
+        {names.map((n, j) => <text key={`c${n}`} x={lw + j * cs + cs / 2} y={14} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={C.ink}>{n}</text>)}
         {m.map((row, i) => (
           <g key={i}>
-            <text x={lw - 6} y={22 + i * cs + cs / 2 + 4} textAnchor="end" fontSize={10.5} fontWeight={700} fill={C.navy}>{names[i]}</text>
+            <text x={lw - 6} y={22 + i * cs + cs / 2 + 4} textAnchor="end" fontSize={10.5} fontWeight={700} fill={C.ink}>{names[i]}</text>
             {row.map((v, j) => (
               <g key={j}>
                 <rect x={lw + j * cs + 1} y={22 + i * cs + 1} width={cs - 2} height={cs - 2} fill={divColor(v)} />
-                <text x={lw + j * cs + cs / 2} y={22 + i * cs + cs / 2 + 4} textAnchor="middle" fontSize={11.5} fontWeight={i === j ? 400 : 600} fill={Math.abs(v) > 0.55 ? "#fff" : C.navy}>{v.toFixed(2)}</text>
+                <text x={lw + j * cs + cs / 2} y={22 + i * cs + cs / 2 + 4} textAnchor="middle" fontSize={11.5} fontWeight={i === j ? 400 : 600} fill={darkCell(v) ? "#fff" : C.ink}>{v.toFixed(2)}</text>
               </g>
             ))}
           </g>
         ))}
       </svg>
-      <div style={{ fontSize: 11.5, color: C.sub, marginLeft: lw, marginTop: 4 }}>Average pairwise ρ = <b style={{ color: C.navy }}>{avg.toFixed(2)}</b></div>
+      <div style={{ fontSize: 11.5, color: C.sub, marginLeft: lw, marginTop: 4 }}>Average pairwise ρ = <b style={{ color: C.ink }}>{avg.toFixed(2)}</b></div>
     </div>
   );
 }
 function ScaleBar() {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 10.5, color: C.sub, justifyContent: "center", marginTop: 10 }}>
-      <span>−1</span><div style={{ width: 220, height: 9, background: `linear-gradient(90deg, ${divColor(-1)}, #fff, ${divColor(1)})`, border: `1px solid ${C.grid}` }} /><span>+1</span>
+      <span>−1</span><div style={{ width: 220, height: 9, background: `linear-gradient(90deg, ${divColor(-0.6)}, ${divColor(0)}, ${divColor(0.2)}, ${divColor(0.45)}, ${divColor(0.7)}, ${divColor(1)})`, border: `1px solid ${C.grid}` }} /><span>+1</span>
       <span style={{ marginLeft: 8 }}>Correlation of daily returns</span>
     </div>
   );
@@ -401,7 +487,7 @@ function Fig6({ p, ...f }: FigProps) {
         {(sx, sy) => (
           <>
             {ns.map((n, i) => <path key={n} d={path(rs.map((r) => [sx(r), sy(equalWeightVol(n, vol, r))]))} stroke={RAMP[i % RAMP.length]} strokeWidth={2.4} fill="none" />)}
-            {ns.map((n) => <text key={`l${n}`} x={sx(0) + 8} y={sy(equalWeightVol(n, vol, 0)) + 4} fontSize={10.5} fontWeight={700} fill={C.navy} stroke="#fff" strokeWidth={3.5} paintOrder="stroke">n={n}: {pct(equalWeightVol(n, vol, 0))}</text>)}
+            {ns.map((n) => <text key={`l${n}`} x={sx(0) + 8} y={sy(equalWeightVol(n, vol, 0)) + 4} fontSize={10.5} fontWeight={700} fill={C.ink} stroke="#fff" strokeWidth={3.5} paintOrder="stroke">n={n}: {pct(equalWeightVol(n, vol, 0))}</text>)}
             <line x1={sx(0)} x2={sx(1)} y1={sy(vol)} y2={sy(vol)} stroke={C.burgundy} strokeDasharray="4 3" />
             <circle cx={sx(1)} cy={sy(vol)} r={5} fill={C.burgundy} />
             <text x={sx(1) - 8} y={sy(vol) - 10} textAnchor="end" fontSize={11.5} fontWeight={700} fill={C.burgundy}>All curves converge at {pct(vol, 0)}: no diversification when ρ = 1</text>
@@ -459,7 +545,7 @@ function Fig8({ p, emp, ...f }: FigProps) {
           )}
         </XY>
         <div style={{ position: "absolute", left: 74, top: 18, background: "rgba(255,255,255,0.94)", border: `1px solid ${C.grid}`, borderRadius: 6, padding: "10px 14px", fontSize: 12.5, lineHeight: 1.7 }}>
-          <div style={{ fontWeight: 700, color: C.burgundy }}><TeX src={`R_{\\text{${stock}}} = ${(alpha * 100).toFixed(2)}\\% + ${beta.toFixed(2)}\\,R_{\\text{${bench}}}`} /></div>
+          <div style={{ fontWeight: 700, color: C.ink }}><TeX src={`R_{\\text{${stock}}} = ${(alpha * 100).toFixed(2)}\\% + ${beta.toFixed(2)}\\,R_{\\text{${bench}}}`} /></div>
           <div>Beta <b>{beta.toFixed(2)}</b>, R² <b>{r2.toFixed(2)}</b>, n = <b>{n.toLocaleString("en-US")}</b> days</div>
         </div>
       </div>
@@ -476,7 +562,7 @@ function Fig9({ p, ...f }: FigProps) {
   const lim = Math.max(...groups.flatMap((g) => [Math.abs(g.a), Math.abs(g.b)])) * 1.3, t = niceTicks(-lim, lim, 6);
   return (
     <Frame {...f} subtitle={f.subtitle || `Hypothetical portfolio with weighted beta ${beta.toFixed(2)}; beta-implied move = β × market return`} note={f.note || "Simplified sensitivity calculation, not formal performance attribution."}>
-      <Legend items={[{ label: "Portfolio return", color: C.navy, box: true }, { label: `Beta-implied market-related move (β = ${beta.toFixed(2)})`, color: C.sky, box: true }]} />
+      <Legend items={[{ label: "Portfolio return", color: C.ink, box: true }, { label: `Beta-implied market-related move (β = ${beta.toFixed(2)})`, color: C.sky, box: true }]} />
       <XY h={300} x={{ domain: [0, 2], ticks: [], grid: false }} y={{ domain: [t[0], t[t.length - 1]], ticks: t, fmt: (v) => `${v}%` }} zero>
         {(sx, sy) => groups.map((g, i) => {
           const cx = sx(i + 0.5);
@@ -488,7 +574,7 @@ function Fig9({ p, ...f }: FigProps) {
                   <text x={cx + (off as number) + 20} y={(v as number) >= 0 ? sy(v as number) - 6 : sy(v as number) + 15} textAnchor="middle" fontSize={12.5} fontWeight={700} fill={C.navy}>{sgn(v as number)}</text>
                 </g>
               ))}
-              <text x={cx} y={sy(t[0]) + 18} textAnchor="middle" fontSize={11.5} fontWeight={600} fill={C.navy}>{g.k}</text>
+              <text x={cx} y={sy(t[0]) + 18} textAnchor="middle" fontSize={11.5} fontWeight={600} fill={C.ink}>{g.k}</text>
             </g>
           );
         })}
@@ -510,16 +596,16 @@ export function SplitBars({ p, big = false }: { p: Params; big?: boolean }) {
   const s = riskSplit(p);
   const row = (label: string, a: number, b: number) => (
     <div style={{ marginBottom: big ? 22 : 16 }}>
-      <div style={{ fontSize: big ? 14 : 12.5, fontWeight: 700, marginBottom: 6, color: C.navy }}>{label}</div>
+      <div style={{ fontSize: big ? 14 : 12.5, fontWeight: 700, marginBottom: 6, color: C.ink }}>{label}</div>
       <div style={{ display: "flex", height: big ? 64 : 48, borderRadius: 4, overflow: "hidden" }}>
         <div style={{ width: `${a * 100}%`, background: C.navy, color: "#fff", display: "flex", alignItems: "center", paddingLeft: 14, fontSize: big ? 26 : 20, fontWeight: 800 }}>{Math.round(a * 100)}%</div>
-        <div style={{ width: `${b * 100}%`, background: C.sky, color: C.navy, display: "flex", alignItems: "center", justifyContent: b < 0.12 ? "center" : "flex-start", paddingLeft: b < 0.12 ? 0 : 14, fontSize: big ? (b < 0.12 ? 15 : 26) : b < 0.12 ? 12 : 20, fontWeight: 800 }}>{Math.round(b * 100)}%</div>
+        <div style={{ width: `${b * 100}%`, background: C.sky, color: C.ink, display: "flex", alignItems: "center", justifyContent: b < 0.12 ? "center" : "flex-start", paddingLeft: b < 0.12 ? 0 : 14, fontSize: big ? (b < 0.12 ? 15 : 26) : b < 0.12 ? 12 : 20, fontWeight: 800 }}>{Math.round(b * 100)}%</div>
       </div>
     </div>
   );
   return (
     <div>
-      <Legend items={[{ label: `Asset A, ${pct(s.vA, 0)} volatility`, color: C.navy, box: true }, { label: `Asset B, ${pct(s.vB, 0)} volatility`, color: C.sky, box: true }]} />
+      <Legend items={[{ label: `Asset A, ${pct(s.vA, 0)} volatility`, color: C.ink, box: true }, { label: `Asset B, ${pct(s.vB, 0)} volatility`, color: C.sky, box: true }]} />
       {row("Share of capital", s.wA, s.wB)}
       {row("Share of portfolio risk (variance)", s.rcA, s.rcB)}
     </div>
@@ -550,7 +636,7 @@ function RCBars({ names, rc, title, vol }: { names: string[]; rc: number[]; titl
               <rect x={cx - 23} y={sy(w)} width={21} height={sy(0) - sy(w)} fill={C.gray} />
               <rect x={cx + 1} y={Math.min(sy(0), sy(rc[i]))} width={21} height={Math.abs(sy(rc[i]) - sy(0))} fill={C.navy} />
               <text x={cx + 11.5} y={rc[i] >= 0 ? sy(rc[i]) - 4 : sy(rc[i]) + 11} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={C.navy}>{Math.round(rc[i] * 100)}%</text>
-              <text x={cx} y={sy(t[0]) + 16} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={C.navy}>{n}</text>
+              <text x={cx} y={sy(t[0]) + 16} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={C.ink}>{n}</text>
             </g>
           );
         })}
@@ -563,7 +649,7 @@ function Fig11({ p, emp, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || (emp ? `Equal 20% capital weights; contribution to variance from the daily covariance matrix, ${date(emp.from)} to ${date(emp.to)}` : "")} source={emp ? "Source: Yahoo Finance adjusted closes; CALC. Negative values reduce portfolio variance." : undefined}>
       <NeedsData emp={emp} />
-      {emp && <><Legend items={[{ label: "Capital weight", color: C.gray, box: true }, { label: "Contribution to portfolio variance", color: C.navy, box: true }]} />
+      {emp && <><Legend items={[{ label: "Capital weight", color: C.gray, box: true }, { label: "Contribution to portfolio variance", color: C.ink, box: true }]} />
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <RCBars names={tech} rc={emp.techRC} title="Technology portfolio" vol={emp.techVol} />
           <RCBars names={cross} rc={emp.crossRC} title="Cross-asset portfolio" vol={emp.crossVol} />
@@ -588,7 +674,7 @@ function Fig12({ p, ...f }: FigProps) {
                   <line x1={sx(0)} y1={sy(rf)} x2={sx(xm)} y2={sy(rf + (s as number) * xm)} stroke={c as string} strokeWidth={1.6} strokeDasharray="5 4" />
                   <circle cx={sx(q.v)} cy={sy(q.r)} r={7} fill={c as string} />
                   <text x={sx(q.v) + (nm === "Portfolio A" ? -12 : 12)} y={sy(q.r) + (nm === "Portfolio A" ? -12 : 22)} textAnchor={nm === "Portfolio A" ? "end" : "start"} fontSize={12.5} fontWeight={700} fill={c as string}>{nm as string}: {q.r}% return, {q.v}% vol</text>
-                  <text x={sx(q.v) + (nm === "Portfolio A" ? -12 : 12)} y={sy(q.r) + (nm === "Portfolio A" ? 4 : 38)} textAnchor={nm === "Portfolio A" ? "end" : "start"} fontSize={12} fill={C.navy}>Sharpe {(s as number).toFixed(2)}</text>
+                  <text x={sx(q.v) + (nm === "Portfolio A" ? -12 : 12)} y={sy(q.r) + (nm === "Portfolio A" ? 4 : 38)} textAnchor={nm === "Portfolio A" ? "end" : "start"} fontSize={12} fill={C.ink}>Sharpe {(s as number).toFixed(2)}</text>
                 </g>
               );
             })}
@@ -678,7 +764,7 @@ function Fig15({ p, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `Two hypothetical one-day loss distributions with the same 95% VaR (${usd(V)}): normal vs fat-tailed (Student-t, 3 d.f.), both properly normalized`}
       note={f.note || "Expected Shortfall in closed form: normal σ·φ(z)/α; Student-t s·((ν + t²)/(ν − 1))·f(t)/α, α = 5%."}>
-      <Legend items={[{ label: `Normal, ES ${usd(d.normal.es)}`, color: C.teal }, { label: `Fat-tailed, ES ${usd(d.fat.es)}`, color: C.navy }]} />
+      <Legend items={[{ label: `Normal, ES ${usd(d.normal.es)}`, color: C.teal }, { label: `Fat-tailed, ES ${usd(d.fat.es)}`, color: C.ink }]} />
       <XY h={320} x={{ domain: [xs[0], xs[xs.length - 1]], fmt: usd, label: "One-day loss" }} y={{ domain: [0, ymax], ticks: [], hide: true, label: "Probability" }}>
         {(sx, sy) => (
           <>
@@ -687,7 +773,7 @@ function Fig15({ p, ...f }: FigProps) {
             <path d={path(xs.map((x) => [sx(x), sy(d.normal.pdf(x))]))} stroke={C.blue} strokeWidth={2.2} fill="none" />
             <path d={path(xs.map((x) => [sx(x), sy(d.fat.pdf(x))]))} stroke={C.navy} strokeWidth={2.2} fill="none" />
             <line x1={sx(V)} x2={sx(V)} y1={sy(0)} y2={sy(ymax * 0.92)} stroke={C.navy} strokeWidth={1.6} />
-            <text x={sx(V) + 6} y={sy(ymax * 0.9)} fontSize={11.5} fontWeight={700} fill={C.navy}>95% VaR {usd(V)}, identical for both</text>
+            <text x={sx(V) + 6} y={sy(ymax * 0.9)} fontSize={11.5} fontWeight={700} fill={C.ink}>95% VaR {usd(V)}, identical for both</text>
             {[[d.normal.es, C.teal, 0.42], [d.fat.es, C.navy, 0.3]].map(([e, c, h]) => (
               <g key={String(c)}>
                 <line x1={sx(e as number)} x2={sx(e as number)} y1={sy(0)} y2={sy(ymax * (h as number))} stroke={c as string} strokeDasharray="3 3" strokeWidth={1.6} />
@@ -721,7 +807,7 @@ function Fig16({ p, emp, ...f }: FigProps) {
             }); })()}
             <path d={path(pts.map(([x, y]) => [sx(x), sy(y)]))} stroke={C.navy} strokeWidth={2} fill="none" />
             <circle cx={sx(last[0])} cy={sy(last[1])} r={4} fill={C.navy} />
-            <text x={sx(last[0]) + 7} y={sy(last[1]) + 4} fontSize={11.5} fontWeight={700} fill={C.navy}>{last[1].toFixed(2)}</text>
+            <text x={sx(last[0]) + 7} y={sy(last[1]) + 4} fontSize={11.5} fontWeight={700} fill={C.ink}>{last[1].toFixed(2)}</text>
             <text x={4} y={sy(0.92)} fontSize={10} fill={C.sub}>Stocks and bonds move together</text>
             <text x={4} y={sy(-0.88)} fontSize={10} fill={C.sub}>Bonds hedge stocks</text>
           </>
@@ -835,7 +921,7 @@ function FormulaFig({ p, ...f }: FigProps) {
   const tex = p.tex || preset.tex;
   return (
     <Frame {...f} num={f.num} title={f.title || preset.name}>
-      <div style={{ background: C.tint, borderRadius: 8, padding: "26px 16px", textAlign: "center", color: C.navy }}><TeX src={tex} display size={24} /></div>
+      <div style={{ background: C.tint, borderRadius: 8, padding: "26px 16px", textAlign: "center", color: C.ink }}><TeX src={tex} display size={24} /></div>
       {!p.tex && preset.where.length > 0 && (
         <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 14px", fontSize: 13, alignItems: "baseline" }}>
           {preset.where.map(([s, d]) => <Fragment key={s}><span style={{ textAlign: "right" }}><TeX src={s} /></span><span style={{ color: C.sub }}>{d}</span></Fragment>)}
@@ -890,14 +976,14 @@ export function Cover({ p, brand, emp }: { p: Params; brand: Brand; emp: Empiric
 export function NoteCard({ p, brand, fig10 }: { p: Params; brand: Brand; fig10: Params }) {
   const s = riskSplit(fig10);
   return (
-    <div style={{ width: 540, height: 675, background: "#fff", fontFamily: FONT, color: C.navy, padding: "44px 40px 30px", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
+    <div style={{ width: 540, height: 675, background: "#fff", fontFamily: SELL, color: C.ink, padding: "44px 40px 30px", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
       <div style={{ fontSize: 13, color: C.sub, fontWeight: 600 }}>{p.kicker || "Portfolio analysis"}</div>
       <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 14, letterSpacing: "-0.02em" }}>{p.line1 || `Two investments. ${Math.round(s.wA * 100)}% of your money in each.`}</div>
-      <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 10, color: C.blue, letterSpacing: "-0.02em" }}>{p.line2 || `One is responsible for ${Math.round(s.rcA * 100)}% of your portfolio's risk.`}</div>
+      <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15, marginTop: 10, color: C.ink, letterSpacing: "-0.02em" }}>{p.line2 || `One is responsible for ${Math.round(s.rcA * 100)}% of your portfolio's risk.`}</div>
       <div style={{ marginTop: 34 }}><SplitBars p={fig10} big /></div>
       <div style={{ marginTop: "auto", display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `1px solid ${C.grid}`, paddingTop: 12, fontSize: 11, color: C.sub }}>
         <span>{p.footer || `Asset A ${pct(s.vA, 0)} vol, Asset B ${pct(s.vB, 0)} vol, uncorrelated`}</span>
-        {brand.show && <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, color: C.navy }}>{brand.showLogo && <span style={{ display: "inline-flex", transform: "scale(0.6)", transformOrigin: "right center", width: 20 }}><CrossAssetLogo variant="mark" color="dark" /></span>}{brand.tagline}</span>}
+        {brand.show && <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, color: C.ink }}>{brand.showLogo && <span style={{ display: "inline-flex", transform: "scale(0.6)", transformOrigin: "right center", width: 20 }}><CrossAssetLogo variant="mark" color="dark" /></span>}{brand.tagline}</span>}
       </div>
     </div>
   );
@@ -922,7 +1008,7 @@ export function DataTable({ cols, rows, align, highlight, total, barColor = C.na
     );
   };
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 * k, fontFamily: FONT }}>
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 * k, fontFamily: SELL }}>
       <thead><tr style={{ borderTop: `2px solid ${C.navy}`, borderBottom: `1px solid ${C.navy}` }}>
         {cols.map((c, j) => <th key={j} style={{ textAlign: al(j), padding: `${8 * k}px 12px`, fontSize: 11.5 * k, color: C.sub, fontWeight: 700, whiteSpace: "nowrap" }}>{c}</th>)}
       </tr></thead>
@@ -959,7 +1045,7 @@ function T3({ p, ...f }: FigProps) {
     <Frame {...f} subtitle={f.subtitle || "Hypothetical portfolio; portfolio beta is the weighted average of the category betas"} note={wsum !== 100 ? `Warning: weights sum to ${wsum}%.` : f.note}>
       <DataTable cols={["Investment category", "Weight", "Beta", "Contribution (weight × beta)"]} align={["l", "r", "r", "r"]}
         rows={names.map((nm, i) => [nm, `${ws[i] ?? 0}%`, (bs[i] ?? 0).toFixed(2), { v: contrib[i].toFixed(3), bar: contrib[i] / beta }])}
-        total={["Portfolio", `${wsum}%`, "", { v: beta.toFixed(2), color: C.burgundy }]} />
+        total={["Portfolio", `${wsum}%`, "", { v: beta.toFixed(2), color: C.ink }]} />
     </Frame>
   );
 }
@@ -979,7 +1065,7 @@ function T5({ p, ...f }: FigProps) {
   return (
     <Frame {...f} subtitle={f.subtitle || `Hypothetical monthly returns; population standard deviation; downside measured below a ${target}% target`}>
       <DataTable cols={["Month", "Return", "Deviation from mean", "Squared", `Shortfall below ${target}%`, "Squared"]}
-        rows={r.map((x, i) => { const d = x - m, sh = Math.min(x - target, 0); return [`M${i + 1}`, { v: sgn(x, 1), color: x < 0 ? C.burgundy : C.navy }, sgn(d, 1), (d * d).toFixed(2), sh ? { v: sgn(sh, 1), color: C.burgundy } : "–", sh ? (sh * sh).toFixed(2) : "–"]; })}
+        rows={r.map((x, i) => { const d = x - m, sh = Math.min(x - target, 0); return [`M${i + 1}`, { v: sgn(x, 1), color: x < 0 ? C.burgundy : C.navy }, sgn(d, 1), (d * d).toFixed(2), sh ? { v: sgn(sh, 1), color: C.ink } : "–", sh ? (sh * sh).toFixed(2) : "–"]; })}
         total={[`Mean ${m.toFixed(1)}%`, "", `σ = ${(s2.sd * 100).toFixed(2)}%`, "", `DD = ${(s2.dd * 100).toFixed(2)}%`, ""]} />
       <div style={{ display: "flex", gap: 14, marginTop: 14 }}>
         {[["Monthly Sharpe", `${m.toFixed(1)}% / ${(s2.sd * 100).toFixed(2)}%`, s2.sharpe], ["Monthly Sortino", `${m.toFixed(1)}% / ${(s2.dd * 100).toFixed(2)}%`, s2.sortino]].map(([a, b, c]) => (

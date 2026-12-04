@@ -17,8 +17,8 @@ const FIGS: FigDef[] = [
   { id: "note", render: "note", chapter: "Publication", num: "", title: "Substack Note (promo, 4:5)", kind: "note", fields: [F("kicker", "Kicker"), F("line1", "Line 1"), F("line2", "Line 2"), F("footer", "Footer")] },
   { id: "f1", render: "f1", chapter: "1 · Diversification", num: "1", title: "Same allocation, different exposure", subtitle: "Two $100,000 portfolios, five holdings each at 20%", kind: "hypo", fields: [F("tech", "Tech tickers"), F("techLabels", "Tech names"), F("cross", "Cross-asset tickers"), F("crossLabels", "Cross-asset names")] },
   { id: "f2", render: "f2", chapter: "1 · Diversification", num: "2", title: "What correlation looks like", subtitle: "Identical axes; each dot is one day's pair of returns (standardized)", kind: "hypo", fields: [F("rhos", "Target ρ (3)", "0.9, 0, -0.9"), F("n", "Points per panel"), F("seed", "Random seed"), F("labels", "Panel titles")] },
-  { id: "f3", render: "f3", chapter: "1 · Diversification", num: "3", title: "Two positions, one economic bet", subtitle: "1908: long the automobile maker, short the carriage maker, and adoption disappoints", kind: "hypo", fields: [F("carName", "Long company"), F("carriageName", "Short company"), F("punchline", "Caption")] },
-  { id: "f3g", render: "f3g", chapter: "1 · Diversification", num: "3", title: "Two positions, one economic bet", subtitle: "1908: long the automobile maker, short the carriage maker, and adoption disappoints", kind: "anim", fields: [F("carName", "Long company"), F("carriageName", "Short company"), F("notional", "Notional each side ($)"), F("punchline", "Caption")] },
+  { id: "f3", render: "f3", chapter: "1 · Diversification", num: "3", title: "Two positions, one economic bet", subtitle: "1908: long the automobile maker, short the carriage maker, and adoption disappoints", kind: "hypo", fields: [F("carName", "Long company"), F("carriageName", "Short company")] },
+  { id: "f3g", render: "f3g", chapter: "1 · Diversification", num: "3", title: "Two positions, one economic bet", subtitle: "1908: long the automobile maker, short the carriage maker, and adoption disappoints", kind: "anim", fields: [F("carName", "Long company"), F("carriageName", "Short company"), F("notional", "Notional each side ($)")] },
   { id: "f4", render: "f4", chapter: "1 · Diversification", num: "4", title: "When negative correlation increases risk", kind: "hypo", fields: [F("notional", "Notional each side ($)"), F("vol", "Asset volatility (%)"), F("rhos", "Correlations")] },
   { id: "f5", render: "f5", chapter: "1 · Diversification", num: "5", title: "One cluster versus five drivers", kind: "data", fields: [] },
   { id: "f6", render: "f6", chapter: "2 · Mathematics of risk", num: "6", title: "How correlation limits diversification", kind: "hypo", fields: [F("vol", "Asset volatility (%)"), F("ns", "Holdings curves", "5, 10, 20, 50")] },
@@ -136,7 +136,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
   useEffect(() => {
     if (def.kind !== "anim" || view !== "figure" || recording) return;
     let raf = 0; const t0 = performance.now();
-    const tick = (now: number) => { setAnimT(((now - t0) / 6000) % 1); raf = requestAnimationFrame(tick); };
+    const tick = (now: number) => { setAnimT(((now - t0) / 6400) % 1); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); setAnimT(1); };
   }, [def.kind, view, recording]);
@@ -144,7 +144,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
     if (!figRef.current) return; setBusy("gif"); setRecording(true);
     try {
       const [{ toCanvas }, { GIFEncoder, quantize, applyPalette }] = await Promise.all([import("html-to-image"), import("gifenc")]);
-      const frames = 72, enc = GIFEncoder();
+      const frames = 96, enc = GIFEncoder();
       for (let i = 0; i < frames; i++) {
         setAnimT(i / (frames - 1));
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -152,7 +152,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
         const cv = await toCanvas(node, { pixelRatio: 1.5, backgroundColor: "#ffffff", cacheBust: i === 0 });
         const { data, width, height } = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height);
         const palette = quantize(data, 128), index = applyPalette(data, palette);
-        enc.writeFrame(index, width, height, { palette, delay: i === frames - 1 ? 2600 : 83 });
+        enc.writeFrame(index, width, height, { palette, delay: i === frames - 1 ? 2800 : 66 });
       }
       enc.finish();
       download(new Blob([enc.bytes().slice().buffer], { type: "image/gif" }), `${fileName(def)}.gif`);
