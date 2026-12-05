@@ -18,7 +18,7 @@ export interface Usage { model: string; input: number; output: number; usd: numb
 let client: Anthropic | null = null;
 const ai = () => (client ??= new Anthropic());
 
-async function structured<T extends z.ZodType>(model: string, system: string, user: string, schema: T, effort: "low" | "medium" | "high", maxTokens = 8000) {
+export async function structured<T extends z.ZodType>(model: string, system: string, user: string, schema: T, effort: "low" | "medium" | "high", maxTokens = 8000) {
   const res = await ai().messages.parse({
     model,
     max_tokens: maxTokens,

@@ -7,6 +7,7 @@ import FlowDiagram, { type FlowEditor, type FlowLabelMode, type FlowSel } from "
 import { arrange, layoutFlow, type Positions } from "@/lib/graphs/layout";
 import { EXCEL_COLOR_MODES, EXCEL_LOOKS, EXCEL_THEMES, STYLES, excelPalette, type ExcelColorMode } from "@/lib/graphs/styles";
 import SubstackStudio from "@/components/substack/SubstackStudio";
+import NotesGenerator from "@/components/substack/NotesGenerator";
 import { copyPNG, exportAnalysisCode, exportAnalysisCSV, exportAnalysisXLSX, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
   Branding, BuiltChart, ChartConfig, ChartElement, ChartType, Commentary, CustomDataset, FlowEdge, FlowKind, FlowNode, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
@@ -15,7 +16,7 @@ import type {
 // ── Shared bits ──────────────────────────────────────────────────────────────
 
 interface Usage { model: string; input: number; output: number; usd: number }
-type Tab = "studio" | "excel" | "flows" | "substack";
+type Tab = "studio" | "excel" | "flows" | "substack" | "notes";
 interface ChatMsg { role: "user" | "ai"; text: string; answer?: string; changes?: string[]; warnings?: string[]; edited?: boolean }
 
 const RANGES: Range[] = ["6M", "1Y", "2Y", "3Y", "5Y", "10Y", "20Y", "MAX"];
@@ -363,9 +364,10 @@ function AddToChart({ built, custom, elements, setElements, onAddSeries, onAddDe
 
 // ── TAB 1: AI Chart Studio ───────────────────────────────────────────────────
 
-function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: {
+function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage, seed }: {
   branding: Branding; styleId: HouseStyle; setStyleId: (s: HouseStyle) => void;
   custom: CustomDataset[]; setCustom: (d: CustomDataset[]) => void; addUsage: (u: Usage[]) => void;
+  seed?: { idea: string; n: number } | null;
 }) {
   const [idea, setIdea] = useState("");
   const [customOnly, setCustomOnly] = useState(false);
@@ -392,6 +394,13 @@ function Studio({ branding, styleId, setStyleId, custom, setCustom, addUsage }: 
   const [elements, setElements] = useState<ChartElement[]>([]);
   const [buildingAnalysis, setBuildingAnalysis] = useState(false);
   const exhibitRef = useRef<HTMLDivElement>(null);
+
+  // A chart request handed over from another tab (Notes Generator) runs straight away.
+  const lastSeed = useRef(0);
+  useEffect(() => {
+    if (seed && seed.n !== lastSeed.current) { lastSeed.current = seed.n; generate(seed.idea); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
 
   async function generate(text = idea) {
     if (!text.trim()) return;
@@ -1337,6 +1346,8 @@ export default function GraphBuilderPage() {
   const [usage, setUsage] = useState<Usage[]>([]);
   const addUsage = useCallback((u: Usage[]) => setUsage((x) => [...x, ...u]), []);
   const [brandOpen, setBrandOpen] = useState(false);
+  const [chartSeed, setChartSeed] = useState<{ idea: string; n: number } | null>(null);
+  const sendToChart = useCallback((idea: string) => { setChartSeed((s) => ({ idea, n: (s?.n ?? 0) + 1 })); setTab("studio"); window.scrollTo({ top: 0, behavior: "smooth" }); }, []);
 
   return (
     <div className="mx-auto max-w-[1600px]">
@@ -1358,13 +1369,14 @@ export default function GraphBuilderPage() {
               </div>
             )}
           </div>
-          <Seg value={tab} onChange={setTab} options={[{ id: "studio", label: "AI Chart Studio" }, { id: "excel", label: "Excel Charts" }, { id: "flows", label: "Logic Maps" }, { id: "substack", label: "Substack Studio" }]} />
+          <Seg value={tab} onChange={setTab} options={[{ id: "studio", label: "AI Chart Studio" }, { id: "excel", label: "Excel Charts" }, { id: "flows", label: "Logic Maps" }, { id: "substack", label: "Substack Studio" }, { id: "notes", label: "Notes Generator" }]} />
         </div>
       </header>
-      <div className={tab === "studio" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} /></div>
+      <div className={tab === "studio" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} seed={chartSeed} /></div>
       <div className={tab === "excel" ? "" : "hidden"}><ExcelTab custom={custom} setCustom={setCustom} /></div>
       <div className={tab === "flows" ? "" : "hidden"}><FlowsTab branding={branding} addUsage={addUsage} active={tab === "flows"} /></div>
       <div className={tab === "substack" ? "" : "hidden"}><SubstackStudio branding={branding} active={tab === "substack"} /></div>
+      <div className={tab === "notes" ? "" : "hidden"}><NotesGenerator active={tab === "notes"} onChart={sendToChart} /></div>
     </div>
   );
 }
