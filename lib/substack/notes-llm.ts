@@ -4,6 +4,8 @@
 
 import { z } from "zod";
 import { PLANNER_MODEL, WRITER_MODEL, structured, type Usage } from "@/lib/graphs/llm";
+import { FREE_RULES, FreeSpecZ, resolveMarket } from "@/lib/graphs/freeform";
+import type { FreeSpec } from "@/lib/graphs/freeform-types";
 import { FORMATS } from "./formats";
 import { lint, lintSummary } from "./humanize";
 
@@ -21,9 +23,9 @@ export interface Ctx {
   articles: { title: string; url: string; date: string; text: string }[];
   notes: { body: string; likes: number; restacks: number; replies: number; date: string }[];
   kept: string[]; rejected: string[];
-  stats: string;
+  stats: string; performance?: string;
 }
-export interface GenNote { id: string; format: string; text: string; why: string; slot: string; chart: string; source: string; series: string }
+export interface GenNote { id: string; format: string; topic: string; goal: "reach" | "convert" | "community" | "authority"; text: string; why: string; slot: string; chart: string; chartSpec: FreeSpec | null; link: string; source: string; series: string }
 
 export { FORMATS };
 
@@ -57,6 +59,7 @@ function ctxBlock(c: Ctx, opts: { articles?: number; notes?: number } = {}) {
     c.audience && `TARGET READER: ${c.audience}`,
     c.goal && `GOAL: ${c.goal}`,
     c.stats && `CURRENT STATS: ${c.stats}`,
+    c.performance && `WHAT HAS WORKED FOR THIS WRITER (their own posted notes, by format/goal/length; lean into winners):\n${c.performance}`,
     c.pillars && `CONTENT PILLARS: ${c.pillars}`,
     c.upcoming && `UPCOMING ARTICLE / CURRENT PROJECT: ${c.upcoming}`,
     c.avoid && `AVOID: ${c.avoid}`,
@@ -97,40 +100,103 @@ export async function buildVoice(c: Ctx) {
   return { voice: data as Voice, usage };
 }
 
-// ── Note generation ───────────────────────────────────────────────────────────
+// ── Note generation: planner → writer ────────────────────────────────────────
 
+const ChartOutZ = FreeSpecZ.nullable().describe("A chart that shows EXACTLY what the note says, built only from numbers in the brief’s facts (or market tickers for a real time series). null if the note shouldn’t carry a chart");
 const NotesZ = z.object({
   notes: z.array(z.object({
+    brief: z.number().int().describe("index of the brief this note fulfils (0 if no briefs)"),
     format: z.string().describe("one of the FORMAT ids"),
-    text: z.string().describe("The Note exactly as it would be posted. Plain text, line breaks allowed."),
-    why: z.string().describe("≤ 20 words: why this should perform"),
+    topic: z.string().describe("2–5 word topic label, e.g. 'Copper record high'"),
+    goal: z.enum(["reach", "convert", "community", "authority"]),
+    text: z.string().describe("The Note exactly as it would be posted. Plain text, line breaks allowed. No URLs (links are attached separately)."),
+    why: z.string().describe("≤ 20 words: why this should grow the account"),
     slot: z.string().describe("Suggested posting time in ET, e.g. ‘Mon 7:30am ET’"),
-    chart: z.string().describe("If the note should carry a chart: a one-sentence idea for AI Chart Studio naming exact series/tickers and range. Else empty string."),
+    chartSpec: ChartOutZ,
+    chart: z.string().describe("If a deeper live-data chart would help (beyond chartSpec): one-sentence AI Chart Studio idea naming tickers and range. Else empty."),
+    link: z.string().describe("URL to attach (one of the writer’s article URLs or the subscribe URL) when the goal is convert and it clearly extends the note; else empty"),
     source: z.string(),
     series: z.string().describe("Series name if part of a running series (e.g. ‘Guess the Stock #13’), else empty"),
   })),
 });
 
-export type GenMode = "daily" | "document" | "article" | "custom";
+const PlanZ = z.object({
+  briefs: z.array(z.object({
+    topic: z.string().describe("2–5 words, unique across briefs and absent from RECENT"),
+    format: z.string(), goal: z.enum(["reach", "convert", "community", "authority"]),
+    angle: z.string().describe("The specific, non-obvious point of the note in 1–2 sentences. Must be something a smart finance reader hasn’t seen 10 times today"),
+    facts: z.string().describe("The exact data lines from the POOL this note will use (copy them), or ‘none’ for opinion/community"),
+    length: z.enum(["micro", "short", "mid", "long"]).describe("micro <100 chars, short 100–279, mid 280–599, long 1,200+ (never 600–1,199)"),
+    chart: z.enum(["none", "inline", "market"]).describe("inline = chart the numbers in facts; market = real price history of named tickers"),
+    link: z.string().describe("article URL or subscribe URL for convert notes that clearly extend into it, else empty"),
+    slot: z.string(),
+  })),
+  rationale: z.string().describe("One line: how this set differs from RECENT and what growth job each note does"),
+});
 
-export async function generate(c: Ctx, mode: GenMode, o: { count: number; formats: string[]; facts?: string; doc?: string; docName?: string; brief?: string; today: string }) {
+export type GenMode = "daily" | "document" | "article" | "custom";
+export interface Pool { movers: string; leaders: string; headlines: string; mystery: { answer: string; dossier: string } | null; concepts: string[]; anniversaries: string[] }
+
+function recentBlock(recent: string[]) {
+  return recent.length ? recent.slice(0, 60).map((r) => `- ${r.replace(/\s+/g, " ").slice(0, 150)}`).join("\n") : "(nothing yet)";
+}
+
+async function plan(c: Ctx, o: { count: number; formats: string[]; pool: Pool; recent: string[]; brief?: string; today: string; subscribeUrl: string }) {
   const fmts = (o.formats.length ? FORMATS.filter((f) => o.formats.includes(f.id)) : FORMATS).map((f) => `- ${f.id}: ${f.label}. ${f.hint}`).join("\n");
-  const guessN = Math.max(0, ...c.notes.map((n) => Number(n.body.match(/Guess the Stock #(\d+)/i)?.[1] ?? 0)), ...c.kept.map((n) => Number(n.match(/Guess the Stock #(\d+)/i)?.[1] ?? 0)));
+  const P = o.pool;
+  const pool = [
+    `UNUSUAL MOVES TODAY (σ = move vs the instrument’s own daily volatility):\n${P.movers}`,
+    `YTD LEADERS / LAGGARDS:\n${P.leaders}`,
+    P.headlines && `HEADLINES (last 4 days, Yahoo Finance; facts in headlines can be cited as “per <publisher>”):\n${P.headlines}`,
+    P.mystery && `MYSTERY STOCK DOSSIER (for guess_stock; NEVER reveal the name in the note): answer = ${P.mystery.answer}\n${P.mystery.dossier}`,
+    P.anniversaries.length && `MARKET ANNIVERSARIES THIS WEEK: ${P.anniversaries.join("; ")}`,
+    `CONCEPTS NOT COVERED RECENTLY (for explainers; pair with a live example from the pool): ${P.concepts.join(" · ")}`,
+    c.articles.length && `WRITER’S ARTICLES (for convert notes; link with these URLs): ${c.articles.map((a) => `“${a.title}” ${a.url}`).join(" | ")}`,
+    `SUBSCRIBE URL: ${o.subscribeUrl}`,
+  ].filter(Boolean).join("\n\n");
+  const rules = `Plan ${o.count} notes for ${o.today}. DIVERSITY IS THE JOB:
+- No two briefs share a primary instrument, company, sector, concept or headline. Nothing whose topic appears in RECENT (same ticker AND same idea = banned; a genuinely new angle on a ticker is allowed at most once a week).
+- At most ONE brief built on today’s biggest price move, and at most TWO briefs in total built on daily price moves. The rest come from: headlines, the writer’s articles/current project, an explainer with a live example, YTD league tables, anniversaries, the mystery stock, community.
+- Mix lengths: at least one micro and, if ${o.count} ≥ 5, one long. Never 600–1,199 chars.
+- Mix goals: reach (shareable surprise, chart), authority (an explainer or analysis only someone with real training writes), convert (extends the writer’s article, attach its link), community (a genuine question or generosity). If ${o.count} ≥ 5 include all four.
+- Prefer formats used least in RECENT. ${o.formats.length ? "Only use the allowed formats." : ""}
+- Each angle must be specific and non-obvious: a comparison, a base rate, a ‘this happened N times before’, a mismatch between two markets, a number that reframes a headline. Ban generic market-recap angles (‘stocks fell today as…’).
+- Use 2–3 inline charts across the set (league tables, comparisons, before/after) and at most one market chart.`;
+  const { data, usage } = await structured(WRITER_MODEL,
+    `You are the editor-in-chief of a fast-growing finance Substack. You choose what the writer posts today so that every note is fresh, specific and does a growth job. You never repeat what they already posted.\n\n${GROWTH}\n\nFORMATS:\n${fmts}`,
+    `${ctxBlock(c, { articles: 0, notes: 8 })}\n\n=== RECENT NOTES (posted or drafted in the last 2 weeks; DO NOT REPEAT topics or angles) ===\n${recentBlock(o.recent)}\n\n=== POOL ===\n${pool}\n\n${o.brief ? `=== WRITER’S STEER FOR TODAY ===\n${o.brief}\n\n` : ""}=== RULES ===\n${rules}`,
+    PlanZ, "medium", 6000);
+  return { briefs: data.briefs.slice(0, o.count), rationale: data.rationale, usage };
+}
+
+export async function generate(c: Ctx, mode: GenMode, o: { count: number; formats: string[]; pool?: Pool; facts?: string; doc?: string; docName?: string; brief?: string; today: string; recent: string[]; subscribeUrl: string }) {
+  const usages: Usage[] = [];
+  let briefsText = "", rationale = "";
+  if (mode === "daily" && o.pool) {
+    const p = await plan(c, { ...o, pool: o.pool });
+    usages.push(p.usage); rationale = p.rationale;
+    briefsText = p.briefs.map((b, i) => `### Brief ${i}: ${b.topic} [${b.format} · ${b.goal} · ${b.length} · chart ${b.chart}${b.link ? ` · link ${b.link}` : ""} · ${b.slot}]\nAngle: ${b.angle}\nFacts to use: ${b.facts}`).join("\n\n");
+  }
+  const fmts = FORMATS.map((f) => `- ${f.id}: ${f.label}. ${f.hint}`).join("\n");
   const task = {
-    daily: `Write today’s batch of ${o.count} Notes (${o.today}). Mix formats so the day has range: at least one data point from live market facts, one micro, one that draws on their articles or current project, and at most one question. Spread slots across the day (quiet-hours edge early morning). If you use Guess the Stock, the next number is #${guessN + 1}.`,
-    document: `Extract ${o.count} Notes from the uploaded document “${o.docName ?? "document"}”. Find its sharpest claims, most surprising numbers, and one-paragraph stories. Each Note must stand alone and cite where in the document it came from in "source". Write them in the writer’s voice, as if they read it and are telling followers what stuck.`,
-    article: `Turn the writer’s article(s) into ${o.count} Notes that each stand alone (sharpest claim, counterintuitive stat, the personal opening, a chart worth sharing, a caveat most people miss). One of them may point at the article.`,
-    custom: `Write ${o.count} Notes for this brief: ${o.brief}`,
+    daily: `Write one note per brief, in order. Follow each brief’s angle, length band, chart decision and link exactly. Use only the facts listed in that brief.${o.pool?.mystery ? ` For guess_stock, use the dossier clues and never name the company; add the answer only in "source" as “Answer: …”.` : ""}`,
+    document: `Extract ${o.count} Notes from the uploaded document “${o.docName ?? "document"}”. Each note must cover a DIFFERENT claim, number or story from the document (no two on the same point), and stand alone. Cite the page/section in "source". Write in the writer’s voice, as if they read it and are telling followers what stuck. Chart the document’s numbers inline where a chart makes the point land.`,
+    article: `Turn the writer’s article into ${o.count} Notes, each on a DIFFERENT element (the personal opening, the sharpest claim, a counterintuitive stat, a chart worth sharing, the caveat most people miss, the method). One or two may attach the article URL as link (convert goal). Chart the article’s own numbers inline where it helps.`,
+    custom: `Write ${o.count} Notes for this brief, each taking a different angle: ${o.brief}`,
   }[mode];
   const sources = [
-    o.facts && `LIVE MARKET FACTS (Yahoo Finance daily closes, computed today):\n${o.facts}`,
-    o.doc && `UPLOADED DOCUMENT “${o.docName}”:\n${o.doc.slice(0, 120_000)}`,
-    o.brief && mode !== "custom" && `EXTRA BRIEF FROM THE WRITER: ${o.brief}`,
+    briefsText && `BRIEFS:\n${briefsText}`,
+    mode !== "daily" && o.facts && `LIVE MARKET FACTS:\n${o.facts}`,
+    o.doc && `SOURCE DOCUMENT “${o.docName}”:\n${o.doc.slice(0, 120_000)}`,
+    o.brief && mode !== "custom" && mode !== "daily" && `EXTRA STEER FROM THE WRITER: ${o.brief}`,
+    `SUBSCRIBE URL: ${o.subscribeUrl}`,
   ].filter(Boolean).join("\n\n");
-  const system = `You ghost-write Substack Notes for one specific finance writer and your only job is that nobody can tell. Match their voice fingerprint and their real Notes. Every note should make a finance-curious reader think “who is this, what else have they written?”.\n\n${ANTI_AI}\n\n${FACTS_RULE}\n\n${GROWTH}\n\nFORMATS:\n${fmts}`;
-  const { data, usage } = await structured(WRITER_MODEL, system, `${ctxBlock(c, { articles: mode === "document" ? 2 : 6 })}\n\n=== SOURCES ===\n${sources || "(none beyond the writer’s own articles and notes)"}\n\n=== TASK ===\n${task}`, NotesZ, "medium", 12000);
-  const usages: Usage[] = [usage];
-  let out = data.notes.map((n, i): GenNote => ({ ...n, id: `${Date.now().toString(36)}-${i}` }));
+  const system = `You ghost-write Substack Notes for one specific finance writer and your only job is that nobody can tell. Match their voice fingerprint and their real Notes. Every note should make a finance-curious reader think “who is this, what else have they written?”.\n\n${ANTI_AI}\n\n${FACTS_RULE}\n\n${GROWTH}\n\nCHARTS: ${FREE_RULES} A note’s chart must show exactly the numbers the note talks about, with a title stating the takeaway. In Notes, charts are viewed ~475px wide: ≤ 8 categories, short labels.\n\nFORMATS:\n${fmts}`;
+  const { data, usage } = await structured(WRITER_MODEL, system,
+    `${ctxBlock(c, { articles: mode === "document" ? 2 : mode === "daily" ? 3 : 6 })}\n\n=== RECENT NOTES (don’t reuse their hooks or phrasing) ===\n${recentBlock(o.recent.slice(0, 25))}\n\n=== SOURCES ===\n${sources}\n\n=== TASK ===\n${task}`,
+    NotesZ, "medium", 16000);
+  usages.push(usage);
+  let out = data.notes.map((n, i): GenNote => ({ ...n, id: `${Date.now().toString(36)}-${i}-${Math.random().toString(36).slice(2, 6)}` }));
 
   // One self-correction pass for anything the linter flags.
   const bad = out.map((n, i) => ({ i, l: lint(n.text) })).filter((x) => x.l.score < 82);
@@ -142,7 +208,9 @@ export async function generate(c: Ctx, mode: GenMode, o: { count: number; format
     usages.push(fixed.usage);
     out = out.map((n, i) => { const f = fixed.data.fixes.find((x) => x.index === i); return f && lint(f.text).score >= lint(n.text).score ? { ...n, text: f.text } : n; });
   }
-  return { notes: out, usage: usages };
+  // Real price history for market charts.
+  out = await Promise.all(out.map(async (n) => (n.chartSpec?.market ? { ...n, chartSpec: await resolveMarket(n.chartSpec as FreeSpec).catch(() => null) } : n)));
+  return { notes: out, usage: usages, rationale };
 }
 
 export async function humanize(c: Ctx, text: string, instruction: string) {

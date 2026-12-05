@@ -8,6 +8,8 @@ import { arrange, layoutFlow, type Positions } from "@/lib/graphs/layout";
 import { EXCEL_COLOR_MODES, EXCEL_LOOKS, EXCEL_THEMES, STYLES, excelPalette, type ExcelColorMode } from "@/lib/graphs/styles";
 import SubstackStudio from "@/components/substack/SubstackStudio";
 import NotesGenerator from "@/components/substack/NotesGenerator";
+import FreeformStudio from "@/components/graphs/FreeformStudio";
+import type { FreeSpec } from "@/lib/graphs/freeform-types";
 import { copyPNG, exportAnalysisCode, exportAnalysisCSV, exportAnalysisXLSX, exportCSV, exportFlowJSON, exportPNG, exportPython, exportSVG, exportXLSX } from "@/lib/graphs/exporters";
 import type {
   Branding, BuiltChart, ChartConfig, ChartElement, ChartType, Commentary, CustomDataset, FlowEdge, FlowKind, FlowNode, FlowSpec, HouseStyle, Point, Proposal, Range, SeriesDef, Transform,
@@ -1347,7 +1349,15 @@ export default function GraphBuilderPage() {
   const addUsage = useCallback((u: Usage[]) => setUsage((x) => [...x, ...u]), []);
   const [brandOpen, setBrandOpen] = useState(false);
   const [chartSeed, setChartSeed] = useState<{ idea: string; n: number } | null>(null);
-  const sendToChart = useCallback((idea: string) => { setChartSeed((s) => ({ idea, n: (s?.n ?? 0) + 1 })); setTab("studio"); window.scrollTo({ top: 0, behavior: "smooth" }); }, []);
+  const [studioMode, setStudioMode] = useLocal<"live" | "free">("gb.studioMode", "live");
+  const [freeSeed, setFreeSeed] = useState<{ spec?: FreeSpec; text?: string; n: number } | null>(null);
+  // Hand-off from the Notes Generator: a FreeSpec (chart exactly what the note says) or a live-data idea.
+  const sendToChart = useCallback((x: string | { spec?: FreeSpec; text?: string }) => {
+    if (typeof x === "string") { setChartSeed((s) => ({ idea: x, n: (s?.n ?? 0) + 1 })); setStudioMode("live"); }
+    else { setFreeSeed((s) => ({ ...x, n: (s?.n ?? 0) + 1 })); setStudioMode("free"); }
+    setTab("studio"); window.scrollTo({ top: 0, behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="mx-auto max-w-[1600px]">
@@ -1372,11 +1382,18 @@ export default function GraphBuilderPage() {
           <Seg value={tab} onChange={setTab} options={[{ id: "studio", label: "AI Chart Studio" }, { id: "excel", label: "Excel Charts" }, { id: "flows", label: "Logic Maps" }, { id: "substack", label: "Substack Studio" }, { id: "notes", label: "Notes Generator" }]} />
         </div>
       </header>
-      <div className={tab === "studio" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} seed={chartSeed} /></div>
+      <div className={tab === "studio" ? "" : "hidden"}>
+        <div className="mb-4 flex items-center gap-3">
+          <Seg value={studioMode} onChange={setStudioMode} options={[{ id: "live", label: "Live market data" }, { id: "free", label: "Free-form (from text)" }]} />
+          <span className="text-[12px] text-[#6b7280]">{studioMode === "live" ? "Verified series from Yahoo / FRED, Python analysis, sell-side commentary." : "Chart exactly the numbers in a note, table or sentence. Tickers + a period pull real history."}</span>
+        </div>
+        <div className={studioMode === "live" ? "" : "hidden"}><Studio branding={branding} styleId={styleId} setStyleId={setStyleId} custom={custom} setCustom={setCustom} addUsage={addUsage} seed={chartSeed} /></div>
+        <div className={studioMode === "free" ? "" : "hidden"}><FreeformStudio brand={branding} addUsage={addUsage} seed={freeSeed} /></div>
+      </div>
       <div className={tab === "excel" ? "" : "hidden"}><ExcelTab custom={custom} setCustom={setCustom} /></div>
       <div className={tab === "flows" ? "" : "hidden"}><FlowsTab branding={branding} addUsage={addUsage} active={tab === "flows"} /></div>
       <div className={tab === "substack" ? "" : "hidden"}><SubstackStudio branding={branding} active={tab === "substack"} /></div>
-      <div className={tab === "notes" ? "" : "hidden"}><NotesGenerator active={tab === "notes"} onChart={sendToChart} /></div>
+      <div className={tab === "notes" ? "" : "hidden"}><NotesGenerator active={tab === "notes"} onChart={sendToChart} brand={branding} /></div>
     </div>
   );
 }

@@ -10,6 +10,10 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { BUCKETS, bucketFor, lint } from "@/lib/substack/humanize";
 import type { Ctx, GenNote, Voice } from "@/lib/substack/notes-llm";
 import { FORMATS } from "@/lib/substack/formats";
+import FreeChart from "@/components/graphs/FreeChart";
+import { copyPNG, exportPNG } from "@/lib/graphs/exporters";
+import type { FreeSpec } from "@/lib/graphs/freeform-types";
+import type { Brand } from "@/components/substack/figures";
 
 // ── Types & storage ──────────────────────────────────────────────────────────
 
@@ -20,7 +24,7 @@ interface SPost { id: number; date: string; title: string; subtitle: string; url
 interface Sync { at: string; profile: Profile; notes: SNote[]; posts: SPost[] }
 interface Peer { handle: string; name: string; bio: string; photo: string; followers: number | null; subscribers: number | null; notes: SNote[]; at: string }
 interface Playbook { playbook: string; formats: { name: string; structure: string; example: string; evidence: string }[]; hooks: string[]; whitespace: string[]; perCreator: { handle: string; whatWorks: string; cadence: string }[]; at: string }
-interface Draft extends GenNote { status: "draft" | "queued" | "posted"; origin: string; created: string }
+interface Draft extends GenNote { status: "draft" | "queued" | "posted"; origin: string; created: string; postedUrl?: string; metrics?: { likes: number; restacks: number; replies: number } }
 interface Strategy {
   diagnosis: string; northStar: string; at: string;
   targets: { week: number; date: string; subscribers: number; followers: number; milestone: string }[];
@@ -117,53 +121,117 @@ function Chips({ options, value, onChange }: { options: { id: string; label: str
 
 // ── Note card ────────────────────────────────────────────────────────────────
 
-function NoteCard({ n, onChange, onHumanize, onChart, onRemove, busy }: {
-  n: Draft; onChange: (d: Draft, kept?: boolean) => void; onHumanize: (instruction: string) => void; onChart: (idea: string) => void; onRemove: (reject: boolean) => void; busy: boolean;
+const GOAL: Record<string, { label: string; cls: string; tip: string }> = {
+  reach: { label: "Reach", cls: "bg-[#eef2ff] text-[#1e3a8a]", tip: "Shareable surprise: built for restacks and new eyes" },
+  authority: { label: "Authority", cls: "bg-[#f1f5f9] text-[#0f172a]", tip: "Shows real training: makes people trust you" },
+  convert: { label: "Convert", cls: "bg-[#ecfdf5] text-[#065f46]", tip: "Extends an article: turns readers into subscribers" },
+  community: { label: "Community", cls: "bg-[#fff7ed] text-[#9a3412]", tip: "Invites replies: comments weigh more than likes" },
+};
+
+function NoteCard({ n, me, brand, links, onChange, onHumanize, onChart, onRemove, onChartify, busy, charting }: {
+  n: Draft; me: { name: string; handle: string; photo: string }; brand: Brand; links: { label: string; url: string }[];
+  onChange: (d: Draft, kept?: boolean) => void; onHumanize: (instruction: string) => void; onChart: (x: string | { spec?: FreeSpec; text?: string }) => void;
+  onRemove: (reject: boolean) => void; onChartify: () => void; busy: boolean; charting: boolean;
 }) {
   const l = useMemo(() => lint(n.text), [n.text]);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [instr, setInstr] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [step, setStep] = useState<"idle" | "text" | "chart">("idle");
+  const chartRef = useRef<HTMLDivElement>(null);
   const fmt = FORMATS.find((f) => f.id === n.format)?.label ?? n.format;
+  const g = GOAL[n.goal] ?? GOAL.reach;
   const scoreTone = l.score >= 85 ? "bg-[#ecfdf5] text-[#047857]" : l.score >= 65 ? "bg-[#fffbeb] text-[#b45309]" : "bg-[#fef2f2] text-[#b91c1c]";
   const bTone = l.bucket.tone === "good" ? "text-[#047857]" : l.bucket.tone === "weak" ? "text-[#b45309]" : "text-[#6b7280]";
-  const copy = async (openSubstack: boolean) => {
-    await navigator.clipboard.writeText(n.text); setCopied(true); setTimeout(() => setCopied(false), 1500);
-    if (openSubstack) window.open("https://substack.com/notes", "_blank", "noopener");
+  const fullText = n.link ? `${n.text}\n\n${n.link}` : n.text;
+  const post = async () => {
+    await navigator.clipboard.writeText(fullText);
+    window.open("https://substack.com/notes", "substack-notes");
+    setStep(n.chartSpec ? "text" : "idle");
+    if (!n.chartSpec) onChange({ ...n, status: n.status === "draft" ? "queued" : n.status });
   };
+  const copyChart = async () => { if (chartRef.current) { await copyPNG(chartRef.current); setStep("chart"); setTimeout(() => setStep("idle"), 2500); onChange({ ...n, status: n.status === "draft" ? "queued" : n.status }); } };
   return (
-    <div className={`${card} p-4 ${n.status === "posted" ? "opacity-70" : ""}`}>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px]">
-        <span className="rounded-md bg-[#eef2ff] px-2 py-0.5 font-medium text-[#1e3a8a]">{fmt}</span>
-        {n.series && <span className="rounded-md bg-[#f3f4f6] px-2 py-0.5 text-[#374151]">{n.series}</span>}
-        <span className="text-[#6b7280]">{n.slot}</span>
-        <span className="ml-auto flex items-center gap-2">
-          <span className={bTone} title={`Eden 2026: ${l.bucket.breakout}% of notes in this band beat 2× the author's median likes`}>{l.chars} chars · {l.bucket.breakout}% breakout</span>
-          <button onClick={() => setOpen(!open)} className={`rounded-md px-2 py-0.5 font-semibold ${scoreTone}`} title="Human score: 100 = no AI tells detected">Human {l.score}</button>
-          {n.status !== "draft" && <span className="rounded-md bg-[#0c1b38] px-2 py-0.5 text-white">{n.status}</span>}
-        </span>
+    <div className={`${card} overflow-hidden ${n.status === "posted" ? "ring-1 ring-[#bbf7d0]" : ""}`}>
+      {/* meta bar */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#f1f5f9] bg-[#fafbfc] px-4 py-2 text-[11px]">
+        <span className={`rounded px-1.5 py-0.5 font-semibold ${g.cls}`} title={g.tip}>{g.label}</span>
+        <span className="rounded bg-white px-1.5 py-0.5 text-[#374151] ring-1 ring-[#e5e7eb]">{fmt}</span>
+        {n.topic && <span className="font-medium text-[#0c1b38]">{n.topic}</span>}
+        {n.series && <span className="text-[#6b7280]">· {n.series}</span>}
+        <span className="ml-auto text-[#6b7280]">{n.slot}</span>
       </div>
-      <textarea value={n.text} onChange={(e) => onChange({ ...n, text: e.target.value })} rows={Math.min(14, Math.max(3, Math.ceil(n.text.length / 70) + n.text.split("\n").length))}
-        className="w-full resize-y rounded-lg border border-transparent bg-[#fafafa] p-2.5 text-[14px] leading-[1.55] text-[#111827] outline-none focus:border-[#e5e7eb] focus:bg-white" />
+      {/* Substack-style note */}
+      <div className="px-4 pt-3">
+        <div className="flex gap-2.5">
+          {me.photo ? <img src={me.photo} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" /> : <div className="h-9 w-9 shrink-0 rounded-full bg-[#0c1b38]" />}
+          <div className="min-w-0 flex-1">
+            <div className="text-[13.5px]"><span className="font-semibold text-[#111827]">{me.name}</span> <span className="text-[#9ca3af]">@{me.handle} · {n.status === "posted" ? "posted" : "draft"}</span></div>
+            {editing ? (
+              <textarea autoFocus value={n.text} onChange={(e) => onChange({ ...n, text: e.target.value })} onBlur={() => setEditing(false)}
+                rows={Math.min(16, Math.max(3, Math.ceil(n.text.length / 62) + n.text.split("\n").length))} className="mt-1 w-full resize-y rounded-lg border border-[#e5e7eb] p-2 text-[15px] leading-[1.5] text-[#111827] outline-none focus:border-[#2f6fde]" />
+            ) : (
+              <div onClick={() => setEditing(true)} title="Click to edit" className="mt-1 cursor-text whitespace-pre-wrap rounded-md text-[15px] leading-[1.5] text-[#111827] hover:bg-[#fafafa]">{n.text}</div>
+            )}
+            {n.link && (
+              <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-[12px] text-[#374151]">
+                <span className="text-[#9ca3af]">↗</span><span className="truncate">{links.find((x) => x.url === n.link)?.label ?? n.link}</span>
+              </div>
+            )}
+            {n.chartSpec && (
+              <div className="mt-2 overflow-hidden rounded-lg border border-[#e5e7eb]">
+                <div style={{ zoom: 0.66 }}><FreeChart ref={chartRef} spec={n.chartSpec} brand={brand} notes /></div>
+              </div>
+            )}
+            {n.metrics && (
+              <div className="mt-2 flex items-center gap-3 text-[12px] text-[#6b7280]"><span>♥ {n.metrics.likes}</span><span>↻ {n.metrics.restacks}</span><span>💬 {n.metrics.replies}</span>
+                {n.postedUrl && <a href={n.postedUrl} target="_blank" rel="noreferrer" className="text-[#2f6fde]">View live note ↗</a>}</div>
+            )}
+          </div>
+        </div>
+      </div>
+      {/* quality strip */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 px-4 text-[11.5px]">
+        <button onClick={() => setOpen(!open)} className={`rounded-md px-2 py-0.5 font-semibold ${scoreTone}`} title="100 = no AI tells detected">Human {l.score}</button>
+        <span className={bTone} title={`Eden 2026: ${l.bucket.breakout}% of notes in this band beat 2× the author's median likes`}>{l.chars} chars · {l.bucket.breakout}% breakout band</span>
+        <span className="truncate text-[#6b7280]" title={n.source}>· {n.why}</span>
+      </div>
       {open && (
-        <div className="mt-2 space-y-1 rounded-lg bg-[#f9fafb] p-2.5 text-[12px]">
+        <div className="mx-4 mt-2 space-y-1 rounded-lg bg-[#f9fafb] p-2.5 text-[12px]">
           {l.flags.length ? l.flags.map((f) => <div key={f.rule}><span className="font-semibold text-[#b45309]">{f.rule}</span> <span className="text-[#6b7280]">“{f.match}”</span>: {f.hint}</div>) : <div className="text-[#047857]">No AI tells detected.</div>}
+          <div className="pt-1 text-[#6b7280]">Source: {n.source}</div>
         </div>
       )}
-      <div className="mt-2 text-[11.5px] text-[#6b7280]"><span className="font-medium text-[#374151]">Why:</span> {n.why} <span className="mx-1">·</span> <span className="font-medium text-[#374151]">Source:</span> {n.source}</div>
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <button className={btnTiny} onClick={() => copy(false)}>{copied ? "Copied" : "Copy"}</button>
-        <button className={btnTiny} onClick={() => copy(true)}>Copy & open Notes</button>
-        {n.chart && <button className={btnTiny} onClick={() => onChart(n.chart)} title={n.chart}>Build chart →</button>}
-        {n.status === "draft" && <button className={btnTiny} onClick={() => onChange({ ...n, status: "queued" })}>Queue</button>}
-        {n.status !== "posted" && <button className={btnTiny} onClick={() => onChange({ ...n, status: "posted" }, true)} title="Saves the final wording as a voice example">Mark posted ✓</button>}
-        <button className={btnTiny} onClick={() => onRemove(true)} title="Removes it and teaches the generator to avoid this style">Reject ✕</button>
+      {/* actions */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#f1f5f9] px-4 py-2.5">
+        {step === "text" ? (
+          <button className={`${btn} bg-[#2f6fde] text-white hover:bg-[#2559b8]`} onClick={copyChart}>2 · Copy chart, paste under the text</button>
+        ) : (
+          <button className={btnPrimary} onClick={post} title={n.link ? "Copies the note + link and opens Substack Notes" : "Copies the note and opens Substack Notes"}>
+            {step === "chart" ? "Chart copied ✓" : n.chartSpec ? "1 · Copy & post" : "Copy & post"}
+          </button>
+        )}
+        <select value={n.link} onChange={(e) => onChange({ ...n, link: e.target.value })} className="h-7 max-w-[170px] rounded-md border border-[#e5e7eb] px-1.5 text-[11.5px]" title="Attach a link (renders as a post card on Substack)">
+          <option value="">No link</option>{links.map((x) => <option key={x.url} value={x.url}>{x.label}</option>)}
+        </select>
+        {n.chartSpec ? (
+          <>
+            <button className={btnTiny} onClick={copyChart}>Copy chart</button>
+            <button className={btnTiny} onClick={() => chartRef.current && exportPNG(chartRef.current, n.chartSpec!.title || n.topic)}>PNG</button>
+            <button className={btnTiny} onClick={() => onChart({ spec: n.chartSpec!, text: n.text })}>Edit chart →</button>
+            <button className={btnTiny} onClick={() => onChange({ ...n, chartSpec: null })}>Remove chart</button>
+          </>
+        ) : (
+          <button className={btnTiny} disabled={charting} onClick={onChartify}>{charting ? "Charting…" : "＋ Chart this note"}</button>
+        )}
+        {n.chart && <button className={btnTiny} onClick={() => onChart(n.chart)} title={n.chart}>Live-data chart →</button>}
+        {n.status !== "posted" && <button className={btnTiny} onClick={() => onChange({ ...n, status: "posted" }, true)} title="Saves the final wording as a voice example">Posted ✓</button>}
+        <button className={btnTiny} onClick={() => onRemove(true)} title="Removes it and teaches the generator to avoid this">Reject ✕</button>
         <div className="ml-auto flex items-center gap-1">
-          <input value={instr} onChange={(e) => setInstr(e.target.value)} placeholder="shorter, punchier, add the 10Y…" className="h-6 w-48 rounded-md border border-[#e5e7eb] px-2 text-[11.5px] outline-none" onKeyDown={(e) => e.key === "Enter" && onHumanize(instr)} />
+          <input value={instr} onChange={(e) => setInstr(e.target.value)} placeholder="shorter, add a number, more casual…" className="h-7 w-44 rounded-md border border-[#e5e7eb] px-2 text-[11.5px] outline-none" onKeyDown={(e) => e.key === "Enter" && onHumanize(instr)} />
           <button className={btnTiny} disabled={busy} onClick={() => onHumanize(instr)}>{busy ? "Rewriting…" : instr ? "Rewrite" : "Humanize"}</button>
         </div>
       </div>
-      {n.chart && <div className="mt-2 rounded-md bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px] text-[#475569]">Chart idea: {n.chart}</div>}
     </div>
   );
 }
@@ -184,7 +252,7 @@ const VIEWS: { id: View; label: string; hint: string }[] = [
 
 const PEER_QUERIES = ["markets", "investing", "macro", "stocks", "finance student", "equity research", "hedge fund", "quant"];
 
-export default function NotesGenerator({ active, onChart }: { active: boolean; onChart: (idea: string) => void }) {
+export default function NotesGenerator({ active, onChart, brand }: { active: boolean; onChart: (x: string | { spec?: FreeSpec; text?: string }) => void; brand: Brand }) {
   const [view, setView] = useState<View>("today");
   const [f, setF, fReady] = useStore<Fields>("ng.fields", DEFAULT_FIELDS);
   const [sync, setSync] = useStore<Sync | null>("ng.sync", null);
@@ -204,10 +272,37 @@ export default function NotesGenerator({ active, onChart }: { active: boolean; o
   const [formats, setFormats] = useState<string[]>([]);
   const [brief, setBrief] = useState("");
   const [facts, setFacts] = useState("");
+  const [rationale, setRationale] = useState("");
   const addUsage = (u?: Usage[]) => u && setUsage((x) => [...x, ...u].slice(-500));
   const spent = usage.reduce((a, u) => a + u.usd, 0);
 
   const set = <K extends keyof Fields>(k: K, v: Fields[K]) => setF((p) => ({ ...p, [k]: v }));
+
+  // What the writer already said in the last two weeks (drafts + live notes): the planner must not repeat it.
+  const [now] = useState(() => Date.now());
+  const recent = useMemo(() => {
+    const cut = now - 14 * 864e5;
+    const ds = drafts.filter((d) => (Date.parse(d.created) >= cut && d.status !== "draft") || Date.parse(d.created) >= now - 3 * 864e5).map((d) => `[${d.format}${d.topic ? ` · ${d.topic}` : ""}] ${d.text}`);
+    const ns = (sync?.notes ?? []).filter((n) => Date.parse(n.date) >= cut).map((n) => `[posted] ${n.body}`);
+    return [...ds, ...ns];
+  }, [drafts, sync, now]);
+  // Learning loop: how the writer's posted generated notes actually performed, by format / goal / length.
+  const performance = useMemo(() => {
+    const done = drafts.filter((d) => d.metrics);
+    if (done.length < 3) return "";
+    const agg = (key: (d: Draft) => string) => {
+      const m: Record<string, number[]> = {};
+      done.forEach((d) => { (m[key(d)] ??= []).push(d.metrics!.likes + 3 * d.metrics!.restacks + 2 * d.metrics!.replies); });
+      return Object.entries(m).map(([k, v]) => `${k} ${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)} (n=${v.length})`).join(", ");
+    };
+    return `Engagement score (likes + 3×restacks + 2×replies) by format: ${agg((d) => d.format)}
+By goal: ${agg((d) => d.goal)}
+By length: ${agg((d) => bucketFor(d.text.length).label)}
+With chart: ${agg((d) => (d.chartSpec ? "chart" : "no chart"))}`;
+  }, [drafts]);
+  const pubUrl = sync?.profile.publication?.url ?? `https://${f.handle}.substack.com`;
+  const links = useMemo(() => [...(sync?.posts ?? []).map((a) => ({ label: `Article: ${a.title}`, url: a.url })), { label: "Subscribe page", url: `${pubUrl}/subscribe` }, { label: "Publication home", url: pubUrl }], [sync, pubUrl]);
+  const me = { name: sync?.profile.name ?? "Yulian Syrotych", handle: sync?.profile.handle ?? f.handle, photo: sync?.profile.photo ?? "" };
 
   const ctx = useMemo((): Ctx => {
     const p = sync?.profile;
@@ -218,10 +313,10 @@ export default function NotesGenerator({ active, onChart }: { active: boolean; o
       pillars: f.pillars, avoid: f.avoid, upcoming: f.upcoming, voice, peerPlaybook: playbook?.playbook ?? "",
       articles: (sync?.posts ?? []).map((a) => ({ title: a.title, url: a.url, date: a.date, text: `${a.subtitle}\n${a.text}` })),
       notes: (sync?.notes ?? []).map((n) => ({ body: n.body, likes: n.likes, restacks: n.restacks, replies: n.replies, date: n.date })),
-      kept, rejected,
+      kept, rejected, performance,
       stats: p ? `${fmtN(subs)} subscribers, ${fmtN(p.followers)} followers, ${sync?.posts.length ?? 0} articles, ${sync?.notes.length ?? 0} recent notes (synced ${sync?.at.slice(0, 10)})` : "",
     };
-  }, [sync, f, voice, playbook, kept, rejected]);
+  }, [sync, f, voice, playbook, kept, rejected, performance]);
 
   const run = useCallback(async <T,>(tag: string, fn: () => Promise<T>) => {
     setBusy(tag); setErr("");
@@ -231,22 +326,29 @@ export default function NotesGenerator({ active, onChart }: { active: boolean; o
   const doSync = useCallback(() => run("sync", async () => {
     const r = await api<{ profile: Profile; notes: SNote[]; posts: SPost[] }>({ action: "sync", handle: f.handle });
     setSync({ at: new Date().toISOString(), ...r });
+    // Match generated drafts to the notes actually posted, so performance flows back into the generator.
+    const norm = (t: string) => t.toLowerCase().replace(/https?:\/\/\S+/g, "").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2);
+    const sim = (a: string, b: string) => { const A = new Set(norm(a)), B = new Set(norm(b)); if (!A.size || !B.size) return 0; let k = 0; A.forEach((w) => B.has(w) && k++); return k / Math.min(A.size, B.size); };
+    setDrafts((ds) => ds.map((d) => {
+      const hit = r.notes.find((n) => sim(d.text, n.body) >= 0.7);
+      return hit ? { ...d, status: "posted", postedUrl: hit.url, metrics: { likes: hit.likes, restacks: hit.restacks, replies: hit.replies } } : d;
+    }));
     const today = dayKey();
     setHistory((h) => [...h.filter((x) => x.date !== today), { date: today, subs: r.profile.subscribers ?? 0, followers: r.profile.followers ?? 0 }].sort((a, b) => a.date.localeCompare(b.date)));
     return r;
-  }), [run, f.handle, setSync, setHistory]);
+  }), [run, f.handle, setSync, setHistory, setDrafts]);
 
   const addDrafts = (notes: GenNote[], origin: string) =>
     setDrafts((d) => [...notes.map((n): Draft => ({ ...n, status: "draft", origin, created: new Date().toISOString() })), ...d].slice(0, 400));
 
   const generate = useCallback((mode: "daily" | "document" | "article" | "custom", extra: Record<string, unknown> = {}, origin = "Daily") => run(`gen-${mode}`, async () => {
-    const r = await api<{ notes: GenNote[]; usage: Usage[]; facts: string }>({ action: "generate", mode, ctx, count: f.dailyCount, formats, brief, extra: f.extraTickers.split(/[,\s]+/).filter(Boolean), ...extra });
-    addUsage(r.usage); if (r.facts) setFacts(r.facts);
+    const r = await api<{ notes: GenNote[]; usage: Usage[]; facts: string; rationale: string }>({ action: "generate", mode, ctx, count: f.dailyCount, formats, brief, recent, subscribeUrl: `${pubUrl}/subscribe`, extra: f.extraTickers.split(/[,\s]+/).filter(Boolean), ...extra });
+    addUsage(r.usage); if (r.facts) setFacts(r.facts); if (r.rationale) setRationale(r.rationale);
     addDrafts(r.notes, origin);
     if (mode === "daily") setLastDaily(dayKey());
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [run, ctx, f.dailyCount, f.extraTickers, formats, brief]);
+  }), [run, ctx, f.dailyCount, f.extraTickers, formats, brief, recent, pubUrl]);
 
   // First open: sync the live Substack once; optional auto-generation of today's batch.
   const booted = useRef(false);
@@ -274,7 +376,17 @@ export default function NotesGenerator({ active, onChart }: { active: boolean; o
     try { const r = await api<{ text: string; usage: Usage[] }>({ action: "humanize", ctx, text: d.text, instruction }); addUsage(r.usage); updateDraft({ ...d, text: r.text }); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setRewriting(""); }
   };
-  const renderDrafts = (list: Draft[]) => list.map((d) => <NoteCard key={d.id} n={d} busy={rewriting === d.id} onChange={updateDraft} onRemove={(r) => removeDraft(d, r)} onHumanize={(i) => humanize(d, i)} onChart={onChart} />);
+  const [charting, setCharting] = useState("");
+  const chartify = async (d: Draft) => {
+    setCharting(d.id); setErr("");
+    try {
+      const r = await fetch("/api/graphs/freeform", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "build", text: d.text, hint: "A chart for a Substack Note: ≤ 8 categories, short labels, title states the takeaway." }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      addUsage(j.usage); updateDraft({ ...d, chartSpec: j.spec });
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setCharting(""); }
+  };
+  const renderDrafts = (list: Draft[]) => list.map((d) => <NoteCard key={d.id} n={d} me={me} brand={brand} links={links} busy={rewriting === d.id} charting={charting === d.id}
+    onChange={updateDraft} onRemove={(r) => removeDraft(d, r)} onHumanize={(i) => humanize(d, i)} onChart={onChart} onChartify={() => chartify(d)} />);
 
   // ── Derived analytics ──────────────────────────────────────────────────────
   const A = useMemo(() => {
@@ -366,11 +478,12 @@ export default function NotesGenerator({ active, onChart }: { active: boolean; o
             5. Sync and mark what you posted.
           </div>
         </div>
-        {busy === "gen-daily" && <div className="mt-3"><Spinner text="Pulling live market data, reading your voice, writing and de-AI-ing today’s notes…" /></div>}
+        {busy === "gen-daily" && <div className="mt-3"><Spinner text="Scanning ~90 markets and today’s headlines, planning fresh topics against your last 2 weeks, writing, charting and de-AI-ing…" /></div>}
+        {rationale && busy !== "gen-daily" && <div className="mt-3 rounded-lg bg-[#f0f7ff] px-3 py-2 text-[12px] text-[#1e3a8a]"><span className="font-semibold">Editor’s plan:</span> {rationale}</div>}
       </Section>
       {todays.length > 0 ? <div className="grid gap-3 xl:grid-cols-2">{renderDrafts(todays)}</div>
         : <div className={`${card} p-8 text-center text-[13px] text-[#6b7280]`}>No notes generated today yet.{!voice && <> Tip: build your <button className="text-[#2f6fde] underline" onClick={() => setView("context")}>voice fingerprint</button> first so drafts sound like you.</>}</div>}
-      {facts && <details className={`${card} p-4 text-[12px]`}><summary className="cursor-pointer font-medium text-[#0c1b38]">Live fact sheet used (Yahoo Finance)</summary><pre className="mt-2 whitespace-pre-wrap text-[11.5px] text-[#475569]">{facts}</pre></details>}
+      {facts && <details className={`${card} p-4 text-[12px]`}><summary className="cursor-pointer font-medium text-[#0c1b38]">Today’s topic pool (unusual movers, league tables, headlines, anniversaries)</summary><pre className="mt-2 whitespace-pre-wrap text-[11.5px] text-[#475569]">{facts}</pre></details>}
     </div>
   );
 

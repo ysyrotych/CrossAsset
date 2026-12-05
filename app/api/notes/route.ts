@@ -1,6 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildVoice, generate, humanize, ideas, learnPeers, replies, strategy, type Ctx, type GenMode, type PeerInput } from "@/lib/substack/notes-llm";
 import { marketFacts, notes, posts, profile, searchCreators } from "@/lib/substack/platform";
+import { CONCEPTS, anniversaries, headlines, movers, mysteryStock, unusual } from "@/lib/substack/sources";
+import type { Pool } from "@/lib/substack/notes-llm";
+
+// Topic pool for the planner: unusual movers across ~90 instruments, real headlines, a mystery-stock dossier,
+// uncovered concepts and anniversaries, all filtered against what the writer posted recently.
+async function buildPool(recent: string[], formats: string[]): Promise<Pool> {
+  const recentText = recent.join("\n");
+  const wantMystery = !formats.length || formats.includes("guess_stock");
+  const [ms, hs, mystery] = await Promise.all([movers(), headlines().catch(() => []), wantMystery ? mysteryStock(recentText) : Promise.resolve(null)]);
+  const u = unusual(ms, recentText);
+  const low = recentText.toLowerCase();
+  const concepts = CONCEPTS.filter((c) => !c.split(/[ (),]+/).filter((w) => w.length > 5).some((w) => low.includes(w.toLowerCase()))).sort(() => Math.random() - 0.5).slice(0, 12);
+  return {
+    movers: u.picked.map((m) => m.text).join("\n"),
+    leaders: [`Leaders: ${u.leaders.map((m) => `${m.name} ${(m.ytd! * 100).toFixed(1)}%`).join(", ")}`, `Laggards: ${u.laggards.map((m) => `${m.name} ${(m.ytd! * 100).toFixed(1)}%`).join(", ")}`].join("\n"),
+    headlines: hs.join("\n"), mystery, concepts, anniversaries: anniversaries(),
+  };
+}
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
@@ -35,15 +53,22 @@ export async function POST(req: NextRequest) {
       case "voice": return NextResponse.json(await buildVoice(ctx));
       case "generate": {
         const mode = (b.mode as GenMode) ?? "daily";
-        const facts = mode === "daily" || b.withFacts ? await marketFacts((b.extra as string[]) ?? []) : "";
-        const r = await generate(ctx, mode, { count: Number(b.count) || 6, formats: (b.formats as string[]) ?? [], facts, doc: b.doc as string, docName: b.docName as string, brief: b.brief as string, today: today() });
-        return NextResponse.json({ ...r, facts });
+        const recent = (b.recent as string[]) ?? [];
+        const formats = (b.formats as string[]) ?? [];
+        const pool = mode === "daily" ? await buildPool(recent, formats) : undefined;
+        const facts = mode !== "daily" && b.withFacts ? await marketFacts((b.extra as string[]) ?? []) : "";
+        const r = await generate(ctx, mode, { count: Number(b.count) || 6, formats, pool, facts, doc: b.doc as string, docName: b.docName as string, brief: b.brief as string, today: today(), recent, subscribeUrl: String(b.subscribeUrl ?? "") });
+        const sheet = pool ? [pool.movers, pool.leaders, pool.headlines, pool.anniversaries.join("\n")].filter(Boolean).join("\n\n") : facts;
+        return NextResponse.json({ ...r, facts: sheet });
       }
       case "humanize": return NextResponse.json(await humanize(ctx, String(b.text), String(b.instruction ?? "")));
       case "peers": return NextResponse.json(await learnPeers(ctx, b.peers as PeerInput[]));
       case "replies": return NextResponse.json(await replies(ctx, b.items as { handle: string; body: string; url: string }[]));
       case "strategy": return NextResponse.json(await strategy(ctx, String(b.analytics ?? ""), today()));
-      case "ideas": return NextResponse.json(await ideas(ctx, await marketFacts(), String(b.focus ?? "")));
+      case "ideas": {
+        const pool = await buildPool((b.recent as string[]) ?? [], ["none"]);
+        return NextResponse.json(await ideas(ctx, [pool.movers, pool.leaders, pool.headlines].join("\n\n"), String(b.focus ?? "")));
+      }
       default: return NextResponse.json({ error: `Unknown action ${b.action}` }, { status: 400 });
     }
   } catch (e) {
