@@ -4,7 +4,7 @@
 // Figures export at 2× (1456px wide, Substack's full-width size) or copy straight to the clipboard for pasting
 // into the Substack editor. Hypothetical figures compute from their stated assumptions; empirical ones from real data.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { computeEmpirical, DEFAULT_CFG, refsFor, type EmpCfg, type Empirical, type RawSeries } from "@/lib/substack/empirical";
 import { ANIM_SECONDS, Cover, COVER_PALETTES, COVER_STYLES, Format, FORMULAS, NoteCard, RENDER, type Brand, type Params } from "./figures";
 
@@ -53,6 +53,47 @@ function useLocal<T>(key: string, init: T): [T, (v: T) => void] {
   useEffect(() => { try { const s = localStorage.getItem(key); if (s) setV(JSON.parse(s)); } catch { /* ignore */ } }, [key]);
   return [v, (x: T) => { setV(x); try { localStorage.setItem(key, JSON.stringify(x)); } catch {} }];
 }
+// Parameters for a figure: defaults, the empirical config, then the user's saved overrides.
+function paramsFor(d: FigDef, cfg: EmpCfg, over: Over): Params {
+  const base: Params = { ...(d.params ?? {}) };
+  if (d.render === "f1" || d.render === "f5" || d.render === "f11" || d.render === "cover") { base.tech = cfg.tech.join(", "); base.cross = cfg.cross.join(", "); }
+  if (d.render === "f8") { base.stock = cfg.betaStock; base.bench = cfg.bench; }
+  if (d.render === "f16") { base.bench = cfg.bench; base.bond = cfg.bond; }
+  if (d.render === "f17") base.bench = cfg.bench;
+  return { ...base, ...(over[d.id]?.params ?? {}) };
+}
+
+// ── Studio figures elsewhere (Notes Generator): same renderer, same saved settings, Notes format ──
+export const STUDIO_FIGS = FIGS.filter((f) => f.kind === "hypo" || f.kind === "data").map((f) => ({ id: f.id, title: f.title, num: f.num, data: f.kind === "data" }));
+const rawCache = new Map<string, Promise<RawSeries[]>>();
+const loadRaw = (cfg: EmpCfg) => {
+  const key = JSON.stringify(refsFor(cfg));
+  if (!rawCache.has(key)) rawCache.set(key, fetch("/api/graphs/daily", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refs: refsFor(cfg), start: "2002-01-01" }) })
+    .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j.series as RawSeries[]; })
+    .catch((e) => { rawCache.delete(key); throw e; }));
+  return rawCache.get(key)!;
+};
+export const StudioFigure = forwardRef<HTMLDivElement, { id: string; brand: Brand; notes?: boolean }>(function StudioFigure({ id, brand, notes = true }, ref) {
+  const [over] = useLocal<Over>("gb.ss.over", {});
+  const [cfg] = useLocal<EmpCfg>("gb.ss.cfg", DEFAULT_CFG);
+  const d = FIGS.find((f) => f.id === id);
+  const [raw, setRaw] = useState<RawSeries[] | null>(null);
+  const [err, setErr] = useState("");
+  const needs = d?.kind === "data";
+  useEffect(() => { if (!needs) return; let on = true; loadRaw(cfg).then((r) => on && setRaw(r)).catch((e) => on && setErr(e instanceof Error ? e.message : String(e))); return () => { on = false; }; }, [needs, cfg]);
+  const emp = useMemo(() => { if (!raw) return null; try { return computeEmpirical(raw, cfg); } catch { return null; } }, [raw, cfg]);
+  if (!d) return null;
+  if (needs && !emp) return <div ref={ref} className="flex h-[300px] w-[728px] items-center justify-center bg-white text-[13px] text-[#6b7280]">{err || "Loading market data for this figure…"}</div>;
+  const oo = over[d.id] ?? {}, R = RENDER[d.render];
+  return (
+    <div ref={ref} style={{ width: 728, background: "#fff" }}>
+      <Format.Provider value={notes ? { k: 1.28, tall: 1.3 } : { k: 1, tall: 1 }}>
+        <R p={paramsFor(d, cfg, over)} title={oo.title ?? d.title} subtitle={oo.subtitle ?? d.subtitle ?? ""} note={oo.note ?? d.note ?? ""} num={oo.num ?? d.num} brand={brand} emp={emp} image={null} />
+      </Format.Provider>
+    </div>
+  );
+});
+
 const download = (blob: Blob, name: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "figure";
 const fileName = (d: FigDef) => `${d.num ? `figure-${d.num.padStart(2, "0")}-` : ""}${slug(d.title)}`;
@@ -113,14 +154,7 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
 
   const def = FIGS.find((f) => f.id === sel)!;
   const o = over[sel] ?? {};
-  const paramsOf = (d: FigDef): Params => {
-    const base: Params = { ...(d.params ?? {}) };
-    if (d.render === "f1" || d.render === "f5" || d.render === "f11" || d.render === "cover") { base.tech = cfg.tech.join(", "); base.cross = cfg.cross.join(", "); }
-    if (d.render === "f8") { base.stock = cfg.betaStock; base.bench = cfg.bench; }
-    if (d.render === "f16") { base.bench = cfg.bench; base.bond = cfg.bond; }
-    if (d.render === "f17") base.bench = cfg.bench;
-    return { ...base, ...(over[d.id]?.params ?? {}) };
-  };
+  const paramsOf = (d: FigDef): Params => paramsFor(d, cfg, over);
   const setO = (patch: Over[string]) => setOver({ ...over, [sel]: { ...o, ...patch } });
   const setP = (k: string, v: string) => setO({ params: { ...(o.params ?? {}), [k]: v } });
 

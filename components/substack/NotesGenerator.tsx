@@ -14,6 +14,8 @@ import FreeChart from "@/components/graphs/FreeChart";
 import { copyPNG, exportPNG } from "@/lib/graphs/exporters";
 import type { FreeSpec } from "@/lib/graphs/freeform-types";
 import type { Brand } from "@/components/substack/figures";
+import { STUDIO_FIGS, StudioFigure } from "@/components/substack/SubstackStudio";
+import { LAUNCHES } from "@/lib/substack/launch";
 
 // ── Types & storage ──────────────────────────────────────────────────────────
 
@@ -24,7 +26,7 @@ interface SPost { id: number; date: string; title: string; subtitle: string; url
 interface Sync { at: string; profile: Profile; notes: SNote[]; posts: SPost[] }
 interface Peer { handle: string; name: string; bio: string; photo: string; followers: number | null; subscribers: number | null; notes: SNote[]; at: string }
 interface Playbook { playbook: string; formats: { name: string; structure: string; example: string; evidence: string }[]; hooks: string[]; whitespace: string[]; perCreator: { handle: string; whatWorks: string; cadence: string }[]; at: string }
-interface Draft extends GenNote { status: "draft" | "queued" | "posted"; origin: string; created: string; postedUrl?: string; metrics?: { likes: number; restacks: number; replies: number } }
+interface Draft extends GenNote { status: "draft" | "queued" | "posted"; origin: string; created: string; day?: string; studioFig?: string; postedUrl?: string; metrics?: { likes: number; restacks: number; replies: number } }
 interface Strategy {
   diagnosis: string; northStar: string; at: string;
   targets: { week: number; date: string; subscribers: number; followers: number; milestone: string }[];
@@ -144,11 +146,12 @@ function NoteCard({ n, me, brand, links, onChange, onHumanize, onChart, onRemove
   const scoreTone = l.score >= 85 ? "bg-[#ecfdf5] text-[#047857]" : l.score >= 65 ? "bg-[#fffbeb] text-[#b45309]" : "bg-[#fef2f2] text-[#b91c1c]";
   const bTone = l.bucket.tone === "good" ? "text-[#047857]" : l.bucket.tone === "weak" ? "text-[#b45309]" : "text-[#6b7280]";
   const fullText = n.link ? `${n.text}\n\n${n.link}` : n.text;
+  const hasChart = !!(n.chartSpec || n.studioFig);
   const post = async () => {
     await navigator.clipboard.writeText(fullText);
     window.open("https://substack.com/notes", "substack-notes");
-    setStep(n.chartSpec ? "text" : "idle");
-    if (!n.chartSpec) onChange({ ...n, status: n.status === "draft" ? "queued" : n.status });
+    setStep(hasChart ? "text" : "idle");
+    if (!hasChart) onChange({ ...n, status: n.status === "draft" ? "queued" : n.status });
   };
   const copyChart = async () => { if (chartRef.current) { await copyPNG(chartRef.current); setStep("chart"); setTimeout(() => setStep("idle"), 2500); onChange({ ...n, status: n.status === "draft" ? "queued" : n.status }); } };
   return (
@@ -176,6 +179,11 @@ function NoteCard({ n, me, brand, links, onChange, onHumanize, onChart, onRemove
             {n.link && (
               <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#e5e7eb] px-2.5 py-1.5 text-[12px] text-[#374151]">
                 <span className="text-[#9ca3af]">↗</span><span className="truncate">{links.find((x) => x.url === n.link)?.label ?? n.link}</span>
+              </div>
+            )}
+            {!n.chartSpec && n.studioFig && (
+              <div className="mt-2 overflow-hidden rounded-lg border border-[#e5e7eb]">
+                <div style={{ zoom: 0.66 }}><StudioFigure ref={chartRef} id={n.studioFig} brand={brand} notes /></div>
               </div>
             )}
             {n.chartSpec && (
@@ -208,7 +216,7 @@ function NoteCard({ n, me, brand, links, onChange, onHumanize, onChart, onRemove
           <button className={`${btn} bg-[#2f6fde] text-white hover:bg-[#2559b8]`} onClick={copyChart}>2 · Copy chart, paste under the text</button>
         ) : (
           <button className={btnPrimary} onClick={post} title={n.link ? "Copies the note + link and opens Substack Notes" : "Copies the note and opens Substack Notes"}>
-            {step === "chart" ? "Chart copied ✓" : n.chartSpec ? "1 · Copy & post" : "Copy & post"}
+            {step === "chart" ? "Chart copied ✓" : hasChart ? "1 · Copy & post" : "Copy & post"}
           </button>
         )}
         <select value={n.link} onChange={(e) => onChange({ ...n, link: e.target.value })} className="h-7 max-w-[170px] rounded-md border border-[#e5e7eb] px-1.5 text-[11.5px]" title="Attach a link (renders as a post card on Substack)">
@@ -221,8 +229,18 @@ function NoteCard({ n, me, brand, links, onChange, onHumanize, onChart, onRemove
             <button className={btnTiny} onClick={() => onChart({ spec: n.chartSpec!, text: n.text })}>Edit chart →</button>
             <button className={btnTiny} onClick={() => onChange({ ...n, chartSpec: null })}>Remove chart</button>
           </>
+        ) : n.studioFig ? (
+          <>
+            <button className={btnTiny} onClick={copyChart}>Copy chart</button>
+            <button className={btnTiny} onClick={() => chartRef.current && exportPNG(chartRef.current, n.topic || n.studioFig!)}>PNG</button>
+          </>
         ) : (
           <button className={btnTiny} disabled={charting} onClick={onChartify}>{charting ? "Charting…" : "＋ Chart this note"}</button>
+        )}
+        {!n.chartSpec && (
+          <select value={n.studioFig ?? ""} onChange={(e) => onChange({ ...n, studioFig: e.target.value || undefined })} className="h-7 max-w-[170px] rounded-md border border-[#e5e7eb] px-1.5 text-[11.5px]" title="Attach a Substack Studio figure">
+            <option value="">No Studio figure</option>{STUDIO_FIGS.map((x) => <option key={x.id} value={x.id}>{x.num ? `Fig ${x.num}: ` : ""}{x.title}</option>)}
+          </select>
         )}
         {n.chart && <button className={btnTiny} onClick={() => onChart(n.chart)} title={n.chart}>Live-data chart →</button>}
         {n.status !== "posted" && <button className={btnTiny} onClick={() => onChange({ ...n, status: "posted" }, true)} title="Saves the final wording as a voice example">Posted ✓</button>}
@@ -238,9 +256,10 @@ function NoteCard({ n, me, brand, links, onChange, onHumanize, onChart, onRemove
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-type View = "today" | "document" | "ideas" | "strategy" | "peers" | "analytics" | "context" | "library";
+type View = "launch" | "today" | "document" | "ideas" | "strategy" | "peers" | "analytics" | "context" | "library";
 const VIEWS: { id: View; label: string; hint: string }[] = [
   { id: "today", label: "Today", hint: "Daily notes" },
+  { id: "launch", label: "Launch plan", hint: "New article campaign" },
   { id: "document", label: "From documents", hint: "PDF, reports, articles" },
   { id: "ideas", label: "Idea bank", hint: "Notes, charts, articles" },
   { id: "strategy", label: "90-day strategy", hint: "Plan & targets" },
@@ -393,7 +412,8 @@ export default function NotesGenerator({ active, onChart, brand }: { active: boo
   const [voice, setVoice] = useStore<(Voice & { at: string }) | null>("ng.voice", null);
   const [peers, setPeers] = useStore<Peer[]>("ng.peers", []);
   const [playbook, setPlaybook] = useStore<Playbook | null>("ng.playbook", null);
-  const [drafts, setDrafts] = useStore<Draft[]>("ng.drafts", []);
+  const [drafts, setDrafts, dReady] = useStore<Draft[]>("ng.drafts", []);
+  const [seeded, setSeeded, sReady] = useStore<string[]>("ng.launchSeeded", []);
   const [kept, setKept] = useStore<string[]>("ng.kept", []);
   const [rejected, setRejected] = useStore<string[]>("ng.rejected", []);
   const [strat, setStrat] = useStore<Strategy | null>("ng.strategy", null);
@@ -435,7 +455,9 @@ By length: ${agg((d) => bucketFor(d.text.length).label)}
 With chart: ${agg((d) => (d.chartSpec ? "chart" : "no chart"))}`;
   }, [drafts]);
   const pubUrl = sync?.profile.publication?.url ?? `https://${f.handle}.substack.com`;
-  const links = useMemo(() => [...(sync?.posts ?? []).map((a) => ({ label: `Article: ${a.title}`, url: a.url })), { label: "Subscribe page", url: `${pubUrl}/subscribe` }, { label: "Publication home", url: pubUrl }], [sync, pubUrl]);
+  const links = useMemo(() => [...(sync?.posts ?? []).map((a) => ({ label: `Article: ${a.title}`, url: a.url })),
+    ...LAUNCHES.filter((l) => !(sync?.posts ?? []).some((a) => a.url === l.url)).map((l) => ({ label: `Article: ${l.title}`, url: l.url })),
+    ...[...new Set(LAUNCHES.map((l) => l.tool))].map((u) => ({ label: "Free portfolio tool", url: u })), { label: "Subscribe page", url: `${pubUrl}/subscribe` }, { label: "Publication home", url: pubUrl }], [sync, pubUrl]);
   const me = { name: sync?.profile.name ?? "Yulian Syrotych", handle: sync?.profile.handle ?? f.handle, photo: sync?.profile.photo ?? "" };
 
   const ctx = useMemo((): Ctx => {
@@ -519,6 +541,28 @@ With chart: ${agg((d) => (d.chartSpec ? "chart" : "no chart"))}`;
       addUsage(j.usage); updateDraft({ ...d, chartSpec: j.spec });
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setCharting(""); }
   };
+  // Launch plans ship with the code: load each hand-written note once (removing one later keeps it removed).
+  useEffect(() => {
+    if (!dReady || !sReady) return;
+    const add: Draft[] = LAUNCHES.flatMap((pl) => pl.notes.filter((n) => !seeded.includes(n.id)).map((n): Draft => ({
+      id: n.id, format: n.format, topic: n.topic, goal: n.goal, text: n.text, why: n.why, slot: n.slot, chart: "", chartSpec: null,
+      link: n.link === "article" ? pl.url : n.link === "tool" ? pl.tool : "", source: n.source, series: pl.title,
+      status: "draft", origin: `Launch: ${pl.id}`, created: new Date().toISOString(), day: n.day, studioFig: n.studioFig || undefined,
+    })));
+    if (!add.length) return;
+    setDrafts((d) => [...add.filter((a) => !d.some((x) => x.id === a.id)), ...d]);
+    setSeeded((x) => [...x, ...add.map((a) => a.id)]);
+  }, [dReady, sReady, seeded, setDrafts, setSeeded]);
+  // While a campaign has notes due today, open on it.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !dReady) return;
+    jumped.current = true;
+    const due = LAUNCHES.flatMap((pl) => pl.notes).filter((n) => n.day === dayKey() && !drafts.some((d) => d.id === n.id && d.status === "posted"));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (due.length) setView("launch");
+  }, [dReady, drafts]);
+
   const renderDrafts = (list: Draft[]) => list.map((d) => <NoteCard key={d.id} n={d} me={me} brand={brand} links={links} busy={rewriting === d.id} charting={charting === d.id}
     onChange={updateDraft} onRemove={(r) => removeDraft(d, r)} onHumanize={(i) => humanize(d, i)} onChart={onChart} onChartify={() => chartify(d)} />);
 
@@ -947,7 +991,51 @@ With chart: ${agg((d) => (d.chartSpec ? "chart" : "no chart"))}`;
     </div>
   );
 
-  const body = { today, document: documentView, ideas: ideasView, strategy: strategyView, peers: peersView, analytics: analyticsView, library: libraryView, context: contextView }[view];
+  const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const launchView = (
+    <div className="space-y-4">
+      {LAUNCHES.map((pl) => {
+        const ns = drafts.filter((d) => d.origin === `Launch: ${pl.id}`);
+        const days = [...new Set(ns.map((d) => d.day ?? ""))].sort();
+        const posted = ns.filter((d) => d.status === "posted").length, td = dayKey();
+        return (
+          <div key={pl.id} className="space-y-4">
+            <section className={`${card} p-5`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className={lbl}>Launch campaign · published {fmtDay(pl.published)}</div>
+                  <a href={pl.url} target="_blank" rel="noreferrer" className="mt-1 block text-[17px] font-semibold text-[#0c1b38] hover:underline">{pl.title} ↗</a>
+                  <div className="mt-1 text-[12.5px] text-[#6b7280]">{ns.length} notes over {days.length} days · {posted} posted · each paired with a Substack Studio figure (live data, Notes format)</div>
+                </div>
+                <div className="w-48"><div className="h-2 overflow-hidden rounded-full bg-[#f1f5f9]"><div className="h-full bg-[#0c1b38]" style={{ width: `${ns.length ? (posted / ns.length) * 100 : 0}%` }} /></div><div className="mt-1 text-right text-[11px] text-[#6b7280]">{posted}/{ns.length} posted</div></div>
+              </div>
+              <div className="mt-3 grid gap-2 text-[12px] leading-relaxed text-[#374151] md:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-lg bg-[#f8fafc] p-2.5"><b>Two link notes, not five.</b> The launch note and Monday’s pie-chart note carry the article card; Thursday’s points to the free tool. Everything else stands alone, so the algorithm keeps showing it.</div>
+                <div className="rounded-lg bg-[#f8fafc] p-2.5"><b>Lengths are deliberate.</b> Short (under 280 chars) or long (1,200+). Nothing sits in the 600–1,199 dead zone, where breakout rates are lowest.</div>
+                <div className="rounded-lg bg-[#f8fafc] p-2.5"><b>One figure per note.</b> Click “1 · Copy & post”, paste the text, then “2 · Copy chart” and paste the image under it. Figures use the large Notes type, so they read at feed width.</div>
+                <div className="rounded-lg bg-[#f8fafc] p-2.5"><b>Stay for 30 minutes.</b> Reply to every comment in the first half hour, and run your Daily 20 replies the same morning. Replies are what push a note beyond your followers.</div>
+              </div>
+            </section>
+            {days.map((d) => {
+              const list = ns.filter((x) => (x.day ?? "") === d);
+              return (
+                <div key={d}>
+                  <div className="mb-2 flex items-center gap-2">
+                    <div className={`rounded-md px-2 py-0.5 text-[12px] font-semibold ${d === td ? "bg-[#0c1b38] text-white" : d < td ? "bg-[#f1f5f9] text-[#6b7280]" : "bg-[#eef2ff] text-[#1e3a8a]"}`}>{d === td ? "Today" : fmtDay(d)}</div>
+                    <span className="text-[12px] text-[#6b7280]">{d === td ? fmtDay(d) : ""} {list.filter((x) => x.status === "posted").length}/{list.length} posted</span>
+                  </div>
+                  <div className="grid gap-3 xl:grid-cols-2">{renderDrafts(list)}</div>
+                </div>
+              );
+            })}
+            {!ns.length && <div className={`${card} p-6 text-[13px] text-[#6b7280]`}>All notes from this campaign were removed.</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const body = { launch: launchView, today, document: documentView, ideas: ideasView, strategy: strategyView, peers: peersView, analytics: analyticsView, library: libraryView, context: contextView }[view];
 
   return (
     <div className="grid gap-5 lg:grid-cols-[210px_1fr]">
