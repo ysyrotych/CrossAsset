@@ -10,7 +10,7 @@ import CrossAssetLogo from "@/components/layout/CrossAssetLogo";
 import { STYLES } from "@/lib/graphs/styles";
 import type { Empirical } from "@/lib/substack/empirical";
 import {
-  correlatedSample, equalWeightVol, longShortVol, mean, pairs, sameVarDistributions, scenarioVarEs, sharpeSortino, type Report,
+  correlatedSample, equalWeightVol, longShortVol, mean, pairs, rng, sameVarDistributions, scenarioVarEs, sharpeSortino, type Report,
 } from "@/lib/substack/quant";
 
 export const W = 728;
@@ -948,32 +948,191 @@ function FormulaFig({ p, ...f }: FigProps) {
 }
 
 // ── Cover & Note ───────────────────────────────────────────────────────────
-export function Cover({ p, emp }: { p: Params; brand: Brand; emp: Empirical | null }) {
-  // Image only: Substack supplies the title. A full correlation matrix of real daily returns,
-  // cross-asset faded into the navy, the technology cluster lit.
-  const navy = "#0a1d3b";
-  const m = emp?.allCorr ?? null, raw = emp?.allNames ?? ["NVDA", "AMD", "AVGO", "MSFT", "META", "SPY", "VEA", "IWM", "IEF", "GLD"];
-  const N = raw.length, nT = emp ? strs(p, "tech", raw.slice(0, 5)).length : 5;
-  const ord = [...Array.from({ length: N - nT }, (_, k) => nT + k), ...Array.from({ length: nT }, (_, k) => k)];
-  const cs = 62, x0 = 110, y0 = -190;
-  const val = (i: number, j: number) => { const a = ord[i], b = ord[j]; return m ? m[a][b] : a === b ? 1 : (a < nT) === (b < nT) ? 0.55 : 0.2; };
+// Covers are image-only (Substack supplies the title). Every style is drawn from the article's real
+// correlation matrix when data has loaded, so the picture is the argument: one cluster, not five bets.
+export const COVER_STYLES = [
+  { id: "gravity", name: "Gravity — correlation map, tech collapses into one star" },
+  { id: "eclipse", name: "Eclipse — five holdings overlap into one" },
+  { id: "streak", name: "Streak — 2,000 days of returns moving as one" },
+  { id: "matrix", name: "Matrix — the correlation grid (classic)" },
+] as const;
+export const COVER_PALETTES = [
+  { id: "ice", name: "Ice (navy / electric blue)" },
+  { id: "ember", name: "Ember (black / molten orange)" },
+  { id: "acid", name: "Acid (black / neon green)" },
+  { id: "violet", name: "Violet (ink / magenta)" },
+] as const;
+const PAL: Record<string, { bg0: string; bg1: string; hot: string; glow: string; dim: string; alt: string }> = {
+  ice: { bg0: "#040b1c", bg1: "#0f2a5c", hot: "#f2f7ff", glow: "#4f94ff", dim: "#8fb3e8", alt: "#7ee0ff" },
+  ember: { bg0: "#090505", bg1: "#341208", hot: "#fff6ea", glow: "#ff6a1f", dim: "#d6a07c", alt: "#ffc23d" },
+  acid: { bg0: "#030807", bg1: "#0b2a22", hot: "#f3fff4", glow: "#2bff9e", dim: "#7fcfb4", alt: "#d4ff3a" },
+  violet: { bg0: "#07040f", bg1: "#2a0d44", hot: "#fff2fb", glow: "#ff3fb4", dim: "#b49ad8", alt: "#7a6bff" },
+};
+const H_COVER = 410;
+function uni(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`; };
+
+/** Classical MDS to 2-D on correlation distance √(2(1−ρ)); power iteration, deterministic. */
+function mds2(m: number[][]): [number, number][] {
+  const n = m.length, D2 = m.map((r) => r.map((v) => 2 * (1 - v)));
+  const rm = D2.map((r) => r.reduce((a, b) => a + b, 0) / n), gm = rm.reduce((a, b) => a + b, 0) / n;
+  const B = D2.map((r, i) => r.map((v, j) => -0.5 * (v - rm[i] - rm[j] + gm)));
+  const eig = (M: number[][], seed: number) => {
+    let v = Array.from({ length: n }, (_, i) => Math.sin(i * 1.7 + seed) + 1.1);
+    let lam = 0;
+    for (let it = 0; it < 200; it++) {
+      const w = M.map((r) => r.reduce((a, x, j) => a + x * v[j], 0));
+      const nn = Math.hypot(...w) || 1; lam = nn; v = w.map((x) => x / nn);
+    }
+    return { v, lam };
+  };
+  const e1 = eig(B, 0.3);
+  const B2 = B.map((r, i) => r.map((x, j) => x - e1.lam * e1.v[i] * e1.v[j]));
+  const e2 = eig(B2, 2.1);
+  return e1.v.map((x, i) => [x * Math.sqrt(Math.max(e1.lam, 0)), e2.v[i] * Math.sqrt(Math.max(e2.lam, 0))]);
+}
+
+function CoverDefs({ c }: { c: (typeof PAL)[string] }) {
   return (
-    <div style={{ width: W, height: 410, background: navy, position: "relative", overflow: "hidden", fontFamily: SELL }}>
-      <svg width={W} height={410} style={{ position: "absolute", inset: 0 }}>
-        <rect width={W} height={410} fill={navy} />
-        {ord.map((_, i) => ord.map((__, j) => {
-          const v = val(i, j), tech = ord[i] < nT && ord[j] < nT, diag = i === j;
-          const a = diag ? 0.06 : tech ? 0.3 + 0.75 * Math.min(1, Math.abs(v)) : 0.05 + 0.3 * Math.min(1, Math.abs(v));
+    <defs>
+      <filter id="cv-blur-s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" /></filter>
+      <filter id="cv-blur-m" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9" /></filter>
+      <filter id="cv-grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
+        <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0" />
+      </filter>
+      <radialGradient id="cv-orb"><stop offset="0%" stopColor={c.hot} stopOpacity={1} /><stop offset="18%" stopColor={c.glow} stopOpacity={0.75} /><stop offset="55%" stopColor={c.glow} stopOpacity={0.14} /><stop offset="100%" stopColor={c.glow} stopOpacity={0} /></radialGradient>
+      <radialGradient id="cv-soft"><stop offset="0%" stopColor={c.glow} stopOpacity={0.55} /><stop offset="100%" stopColor={c.glow} stopOpacity={0} /></radialGradient>
+      <radialGradient id="cv-alt"><stop offset="0%" stopColor={c.alt} stopOpacity={0.35} /><stop offset="100%" stopColor={c.alt} stopOpacity={0} /></radialGradient>
+    </defs>
+  );
+}
+const Grain = ({ op = 0.07 }: { op?: number }) => <rect width={W} height={H_COVER} filter="url(#cv-grain)" opacity={op} style={{ mixBlendMode: "overlay" }} />;
+const Stars = ({ c, seed = 11, n = 140 }: { c: (typeof PAL)[string]; seed?: number; n?: number }) => {
+  const u = uni(seed);
+  return <g>{Array.from({ length: n }, (_, i) => { const r = u() ** 3 * 1.3 + 0.25; return <circle key={i} cx={u() * W} cy={u() * H_COVER} r={r} fill={c.hot} opacity={0.08 + u() * 0.35} />; })}</g>;
+};
+
+export function Cover({ p, emp }: { p: Params; brand: Brand; emp: Empirical | null }) {
+  const style = p.style || "gravity", c = PAL[p.palette || "ice"] ?? PAL.ice;
+  const raw = emp?.allNames ?? ["NVDA", "AMD", "AVGO", "MSFT", "META", "SPY", "VEA", "IWM", "IEF", "GLD"];
+  const N = raw.length, nT = emp ? Math.min(N, strs(p, "tech", raw.slice(0, 5)).length) : 5;
+  const corr = (a: number, b: number) => emp?.allCorr ? emp.allCorr[a][b] : a === b ? 1 : (a < nT) === (b < nT) ? (a < nT ? 0.72 : 0.12 + 0.1 * Math.cos(a * 3 + b)) : 0.05 + 0.08 * Math.sin(a + b * 2);
+  const M = Array.from({ length: N }, (_, i) => Array.from({ length: N }, (_, j) => corr(i, j)));
+  const techAvg = emp?.techAvg ?? 0.72;
+  const wrap = (children: ReactNode) => (
+    <div style={{ width: W, height: H_COVER, background: c.bg0, position: "relative", overflow: "hidden" }}>
+      <svg width={W} height={H_COVER} style={{ position: "absolute", inset: 0 }}><CoverDefs c={c} />{children}<Grain /></svg>
+    </div>
+  );
+
+  if (style === "matrix") return <MatrixCover c={c} M={M} nT={nT} hasData={!!emp?.allCorr} />;
+
+  if (style === "eclipse") {
+    // Five discs, one per tech holding; the closer they sit, the more they overlap. Spacing ∝ (1 − average ρ).
+    const cx = W * 0.62, cy = H_COVER * 0.5, R = 112, d = 8 + 95 * (1 - Math.max(0, Math.min(1, techAvg)));
+    const discs = Array.from({ length: nT }, (_, i) => { const a = -Math.PI / 2 + (i / nT) * 2 * Math.PI; return [cx + d * Math.cos(a), cy + d * Math.sin(a)] as const; });
+    const others = Array.from({ length: N - nT }, (_, k) => { const t = k / Math.max(1, N - nT - 1); return [70 + 150 * Math.sin(t * 2.6 + 0.3), 60 + t * (H_COVER - 120)] as const; });
+    return wrap(<>
+      <rect width={W} height={H_COVER} fill={`url(#cv-bg-e)`} />
+      <defs><radialGradient id="cv-bg-e" cx={cx / W} cy={0.5} r={0.75}><stop offset="0%" stopColor={c.bg1} /><stop offset="100%" stopColor={c.bg0} /></radialGradient></defs>
+      <Stars c={c} n={90} />
+      {[1, 1.55, 2.2, 3].map((k, i) => <circle key={i} cx={cx} cy={cy} r={R * k} fill="none" stroke={c.dim} strokeOpacity={0.12 - i * 0.025} strokeWidth={1} strokeDasharray={i % 2 ? "2 6" : undefined} />)}
+      {others.map(([x, y], i) => <g key={`o${i}`}><circle cx={x} cy={y} r={30} fill="none" stroke={c.dim} strokeOpacity={0.35} /><circle cx={x} cy={y} r={30} fill={rgba(c.dim, 0.06)} /><circle cx={x} cy={y} r={2.2} fill={c.dim} opacity={0.8} /></g>)}
+      <circle cx={cx} cy={cy} r={R * 1.9} fill="url(#cv-soft)" opacity={0.6} />
+      {discs.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={R} fill={rgba(i % 2 ? c.alt : c.glow, 0.2)} style={{ mixBlendMode: "screen" }} />)}
+      {discs.map(([x, y], i) => <circle key={`r${i}`} cx={x} cy={y} r={R} fill="none" stroke={c.hot} strokeOpacity={0.55} strokeWidth={1.2} />)}
+      <circle cx={cx} cy={cy} r={Math.max(40, (R - d) * 1.3)} fill="url(#cv-orb)" filter="url(#cv-blur-s)" opacity={0.95} />
+      <circle cx={cx} cy={cy} r={4} fill={c.hot} />
+      <rect width={W} height={H_COVER} fill={`url(#cv-vig)`} />
+      <defs><radialGradient id="cv-vig" cx={0.58} cy={0.5} r={0.8}><stop offset="55%" stopColor={c.bg0} stopOpacity={0} /><stop offset="100%" stopColor={c.bg0} stopOpacity={0.85} /></radialGradient></defs>
+    </>);
+  }
+
+  if (style === "streak") {
+    // Two clouds of standardized daily returns: the tech pair (ρ from data) as a blazing diagonal streak,
+    // a cross-asset pair (ρ from data) as a diffuse round haze behind it.
+    const rT = emp?.allCorr ? Math.min(0.97, emp.allCorr[0][1]) : 0.8;
+    const rX = emp?.allCorr && N - nT >= 2 ? emp.allCorr[nT][nT + 1] : 0.05;
+    const z = rng(42), u = uni(9), ang = -0.42;
+    const cloud = (rho: number, n: number) => Array.from({ length: n }, () => { const a = z(), b = z(); const x = a, y = rho * a + Math.sqrt(1 - rho * rho) * b; const s = (x + y) / Math.SQRT2, d = (y - x) / Math.SQRT2; return [s, d] as const; });
+    const place = (s: number, d: number, sx: number, sy: number, ox: number, oy: number) => { const X = s * sx, Y = d * sy; return [ox + X * Math.cos(ang) - Y * Math.sin(ang), oy + X * Math.sin(ang) + Y * Math.cos(ang)] as const; };
+    const haze = cloud(rX, 900), core = cloud(rT, 1600);
+    return wrap(<>
+      <defs><linearGradient id="cv-bg-s" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stopColor={c.bg0} /><stop offset="60%" stopColor={c.bg1} /><stop offset="100%" stopColor={c.bg0} /></linearGradient></defs>
+      <rect width={W} height={H_COVER} fill="url(#cv-bg-s)" />
+      <g>{haze.map(([s, d], i) => { const [x, y] = place(s, d, 95, 95, W * 0.3, H_COVER * 0.55); return <circle key={i} cx={x} cy={y} r={0.6 + u() * 1.1} fill={c.dim} opacity={0.12 + u() * 0.2} />; })}</g>
+      <g filter="url(#cv-blur-m)" opacity={0.85}>{core.filter((_, i) => i % 3 === 0).map(([s, d], i) => { const [x, y] = place(s, d, 175, 120, W * 0.56, H_COVER * 0.5); return <circle key={i} cx={x} cy={y} r={3.2} fill={c.glow} opacity={0.35} />; })}</g>
+      <g>{core.map(([s, d], i) => { const [x, y] = place(s, d, 175, 120, W * 0.56, H_COVER * 0.5); const hot = u() < Math.exp(-((d / 0.32) ** 2)) * Math.exp(-((s / 1.5) ** 2)); return <circle key={i} cx={x} cy={y} r={hot ? 1.6 : 0.7 + u() * 1.3} fill={hot ? c.hot : u() > 0.85 ? c.alt : c.glow} opacity={hot ? 0.9 : 0.35 + u() * 0.5} />; })}</g>
+      <ellipse cx={W * 0.56} cy={H_COVER * 0.5} rx={260} ry={26} fill="url(#cv-soft)" opacity={0.7} transform={`rotate(${(ang * 180) / Math.PI} ${W * 0.56} ${H_COVER * 0.5})`} filter="url(#cv-blur-m)" />
+      <line x1={0} y1={H_COVER * 0.5 + W * 0.56 * Math.tan(-ang)} x2={W} y2={H_COVER * 0.5 - W * 0.44 * Math.tan(-ang)} stroke={c.hot} strokeOpacity={0.1} strokeWidth={1} />
+      <rect width={W} height={H_COVER} fill="url(#cv-vig-s)" />
+      <defs><radialGradient id="cv-vig-s" cx={0.56} cy={0.5} r={0.8}><stop offset="50%" stopColor={c.bg0} stopOpacity={0} /><stop offset="100%" stopColor={c.bg0} stopOpacity={0.8} /></radialGradient></defs>
+    </>);
+  }
+
+  // gravity: the real correlation map. Highly correlated assets sit together, so the tech names fuse into one star
+  // while the cross-asset holdings spread out as separate bodies.
+  // Rotate so the cross-asset bodies trail off to the left of the tech star, then fit the whole map in frame.
+  const xy0 = mds2(M), mean2 = (q: [number, number][]) => [q.reduce((a, b) => a + b[0], 0) / q.length, q.reduce((a, b) => a + b[1], 0) / q.length];
+  const [tcx, tcy] = mean2(xy0.slice(0, nT)), [ccx, ccy] = N > nT ? mean2(xy0.slice(nT)) : [tcx - 1, tcy];
+  const rot = Math.PI * 1.06 - Math.atan2(ccy - tcy, ccx - tcx), cr = Math.cos(rot), sr = Math.sin(rot);
+  const xy = xy0.map(([x, y]) => [(x - tcx) * cr - (y - tcy) * sr, (x - tcx) * sr + (y - tcy) * cr] as const);
+  const minX = Math.min(...xy.map((q) => q[0])), maxY = Math.max(...xy.map((q) => Math.abs(q[1])), 1e-6);
+  const fx = W * 0.66, fy = H_COVER * 0.54;
+  const sc = Math.min((fx - 70) / Math.max(-minX, 1e-6), (H_COVER * 0.42) / maxY);
+  const P = xy.map(([x, y]) => [fx + x * sc, fy + y * sc] as const);
+  const u = uni(5);
+  return wrap(<>
+    <defs><radialGradient id="cv-bg-g" cx={fx / W} cy={fy / H_COVER} r={0.85}><stop offset="0%" stopColor={c.bg1} /><stop offset="70%" stopColor={c.bg0} /></radialGradient></defs>
+    <rect width={W} height={H_COVER} fill="url(#cv-bg-g)" />
+    <Stars c={c} n={170} />
+    {[40, 85, 140, 205, 280, 370, 470].map((r, i) => <ellipse key={i} cx={fx} cy={fy} rx={r} ry={r * 0.62} fill="none" stroke={i % 3 === 1 ? c.alt : c.dim} strokeOpacity={0.16 - i * 0.015} strokeWidth={i % 2 ? 0.8 : 1.2} strokeDasharray={i % 2 ? "1 7" : undefined} transform={`rotate(-14 ${fx} ${fy})`} />)}
+    {P.map((a, i) => P.map((b, j) => {
+      if (j <= i) return null;
+      const r = M[i][j], tech = i < nT && j < nT;
+      if (!tech && r < 0.15) return null;
+      return <line key={`${i}-${j}`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={tech ? c.hot : c.dim} strokeOpacity={tech ? 0.5 : 0.08 + 0.4 * r * r} strokeWidth={tech ? 1.4 : 0.8} />;
+    }))}
+    <circle cx={fx} cy={fy} r={260} fill="url(#cv-soft)" opacity={0.8} />
+    <circle cx={fx} cy={fy} r={130} fill="url(#cv-orb)" />
+    <defs><linearGradient id="cv-flare"><stop offset="0%" stopColor={c.alt} stopOpacity={0} /><stop offset="50%" stopColor={c.hot} stopOpacity={0.9} /><stop offset="100%" stopColor={c.alt} stopOpacity={0} /></linearGradient><linearGradient id="cv-flare-v" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={c.hot} stopOpacity={0} /><stop offset="50%" stopColor={c.hot} stopOpacity={0.9} /><stop offset="100%" stopColor={c.hot} stopOpacity={0} /></linearGradient></defs>
+    <ellipse cx={fx} cy={fy} rx={330} ry={1.6} fill="url(#cv-flare)" />
+    <ellipse cx={fx} cy={fy} rx={180} ry={7} fill="url(#cv-flare)" opacity={0.35} filter="url(#cv-blur-s)" />
+    <ellipse cx={fx} cy={fy} rx={1.2} ry={90} fill="url(#cv-flare-v)" opacity={0.5} />
+    {P.slice(nT).map(([x, y], k) => {
+      const s = 0.8 + u() * 0.6;
+      return <g key={k}><circle cx={x} cy={y} r={30 * s} fill="url(#cv-alt)" /><circle cx={x} cy={y} r={9 * s} fill="none" stroke={c.dim} strokeOpacity={0.45} /><circle cx={x} cy={y} r={3.2 * s} fill={c.dim} /></g>;
+    })}
+    {P.slice(0, nT).map(([x, y], i) => <g key={`t${i}`}><circle cx={x} cy={y} r={14} fill={c.glow} opacity={0.45} filter="url(#cv-blur-s)" /><circle cx={x} cy={y} r={4.6} fill={c.hot} /></g>)}
+    <circle cx={fx} cy={fy} r={2.5} fill="#fff" />
+    <rect width={W} height={H_COVER} fill="url(#cv-vig-g)" />
+    <defs><radialGradient id="cv-vig-g" cx={fx / W} cy={fy / H_COVER} r={0.9}><stop offset="50%" stopColor={c.bg0} stopOpacity={0} /><stop offset="100%" stopColor={c.bg0} stopOpacity={0.9} /></radialGradient></defs>
+  </>);
+}
+
+function MatrixCover({ c, M, nT, hasData }: { c: (typeof PAL)[string]; M: number[][]; nT: number; hasData: boolean }) {
+  // The original cover: the full correlation matrix, cross-asset faded into the dark, the technology cluster lit.
+  const N = M.length;
+  const ord = [...Array.from({ length: N - nT }, (_, k) => nT + k), ...Array.from({ length: nT }, (_, k) => k)];
+  const cs = 62, x0 = 110, y0 = -190, bg = c.bg0;
+  return (
+    <div style={{ width: W, height: H_COVER, background: bg, position: "relative", overflow: "hidden", fontFamily: SELL }}>
+      <svg width={W} height={H_COVER} style={{ position: "absolute", inset: 0 }}>
+        <rect width={W} height={H_COVER} fill={bg} />
+        {ord.map((a, i) => ord.map((b, j) => {
+          const v = M[a][b], tech = a < nT && b < nT, diag = i === j;
+          const al = diag ? 0.06 : tech ? 0.3 + 0.75 * Math.min(1, Math.abs(v)) : 0.05 + 0.3 * Math.min(1, Math.abs(v));
           return (
             <g key={`${i}-${j}`}>
-              <rect x={x0 + j * cs} y={y0 + i * cs} width={cs - 3} height={cs - 3} fill={tech && !diag ? `rgba(176,204,242,${Math.min(1, a)})` : `rgba(150,186,234,${a})`} />
-              {m && <text x={x0 + j * cs + (cs - 3) / 2} y={y0 + i * cs + (cs - 3) / 2 + 4.5} textAnchor="middle" fontSize={13} fontWeight={tech && !diag ? 600 : 400} fill={tech && !diag ? navy : "rgba(255,255,255,0.28)"} style={{ fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</text>}
+              <rect x={x0 + j * cs} y={y0 + i * cs} width={cs - 3} height={cs - 3} fill={rgba(tech && !diag ? c.dim : c.glow, tech && !diag ? Math.min(1, al) : al)} />
+              {hasData && <text x={x0 + j * cs + (cs - 3) / 2} y={y0 + i * cs + (cs - 3) / 2 + 4.5} textAnchor="middle" fontSize={13} fontWeight={tech && !diag ? 600 : 400} fill={tech && !diag ? bg : "rgba(255,255,255,0.28)"} style={{ fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</text>}
             </g>
           );
         }))}
       </svg>
-      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(90deg, ${navy} 0%, rgba(10,29,59,0.75) 22%, rgba(10,29,59,0) 52%)` }} />
-      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 72% 62%, rgba(10,29,59,0) 40%, rgba(10,29,59,0.55) 75%, ${navy} 100%)` }} />
+      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(90deg, ${bg} 0%, ${rgba(bg, 0.75)} 22%, ${rgba(bg, 0)} 52%)` }} />
+      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 72% 62%, ${rgba(bg, 0)} 40%, ${rgba(bg, 0.55)} 75%, ${bg} 100%)` }} />
     </div>
   );
 }

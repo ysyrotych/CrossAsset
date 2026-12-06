@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { computeEmpirical, DEFAULT_CFG, refsFor, type EmpCfg, type Empirical, type RawSeries } from "@/lib/substack/empirical";
-import { ANIM_SECONDS, Cover, Format, FORMULAS, NoteCard, RENDER, type Brand, type Params } from "./figures";
+import { ANIM_SECONDS, Cover, COVER_PALETTES, COVER_STYLES, Format, FORMULAS, NoteCard, RENDER, type Brand, type Params } from "./figures";
 
 interface Field { k: string; label: string; hint?: string }
 interface FigDef { id: string; render: string; chapter: string; num: string; title: string; subtitle?: string; note?: string; kind: "hypo" | "data" | "cover" | "note" | "formula" | "image" | "anim"; params?: Params; fields?: Field[] }
@@ -283,6 +283,15 @@ export default function SubstackStudio({ branding, active }: { branding: Brand; 
               <input className={input} value={paramsOf(def)[fl.k] ?? ""} placeholder="default" onChange={(e) => setP(fl.k, e.target.value)} />
             </label>
           ))}
+          {def.kind === "cover" && <>
+            <div className="text-[11.5px] leading-relaxed text-[#6b7280]">Image only, no text (Substack adds the title). Drawn from the live correlation matrix once data loads.</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {COVER_STYLES.map((x) => { const on = (paramsOf(def).style || "gravity") === x.id; return <button key={x.id} title={x.name} onClick={() => setP("style", x.id)} className={`rounded-lg border px-2 py-1.5 text-left text-[12px] ${on ? "border-[#0c1b38] bg-[#0c1b38] text-white" : "border-[#e5e7eb] bg-white text-[#0c1b38] hover:bg-[#f3f4f6]"}`}><div className="font-semibold">{x.name.split(" — ")[0]}</div><div className={`text-[10.5px] leading-tight ${on ? "text-white/70" : "text-[#6b7280]"}`}>{x.name.split(" — ")[1]}</div></button>; })}
+            </div>
+            <div className="flex gap-1.5 pt-1">
+              {COVER_PALETTES.map((x) => { const on = (paramsOf(def).palette || "ice") === x.id; const sw: Record<string, string> = { ice: "linear-gradient(135deg,#040b1c,#4f94ff)", ember: "linear-gradient(135deg,#090505,#ff6a1f)", acid: "linear-gradient(135deg,#030807,#2bff9e)", violet: "linear-gradient(135deg,#07040f,#ff3fb4)" }; return <button key={x.id} title={x.name} onClick={() => setP("palette", x.id)} className={`h-8 flex-1 rounded-lg ${on ? "ring-2 ring-[#2f6fde] ring-offset-1" : ""}`} style={{ background: sw[x.id] }} />; })}
+            </div>
+          </>}
           {def.kind === "formula" && (
             <label className="block text-[11.5px] text-[#374151]">Preset
               <select className={input} value={paramsOf(def).preset} onChange={(e) => setP("preset", e.target.value)}>{FORMULAS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>

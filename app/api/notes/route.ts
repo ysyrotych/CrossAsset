@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildVoice, generate, humanize, ideas, learnPeers, replies, strategy, type Ctx, type GenMode, type PeerInput } from "@/lib/substack/notes-llm";
+import { buildVoice, generate, humanize, ideas, learnPeers, replies, strategy, type Ctx, type GenMode, type PeerInput, type ReplyItem } from "@/lib/substack/notes-llm";
 import { marketFacts, notes, posts, profile, searchCreators } from "@/lib/substack/platform";
 import { CONCEPTS, anniversaries, headlines, movers, mysteryStock, unusual } from "@/lib/substack/sources";
 import type { Pool } from "@/lib/substack/notes-llm";
+import { daily } from "@/lib/substack/outreach";
 
 // Topic pool for the planner: unusual movers across ~90 instruments, real headlines, a mystery-stock dossier,
 // uncovered concepts and anniversaries, all filtered against what the writer posted recently.
@@ -49,6 +50,10 @@ export async function POST(req: NextRequest) {
         const out = lists.flat().filter((u) => u.publication && !seen.has(u.handle) && seen.add(u.handle));
         return NextResponse.json({ results: out });
       }
+      case "outreach": return NextResponse.json(await daily({
+        day: String(b.day), self: String(b.self ?? ""), exclude: (b.exclude as string[]) ?? [],
+        shown: (b.shown as Record<string, string>) ?? {}, perTier: Number(b.perTier) || 10, focus: String(b.focus ?? ""),
+      }));
       case "facts": return NextResponse.json({ facts: await marketFacts((b.extra as string[]) ?? []) });
       case "voice": return NextResponse.json(await buildVoice(ctx));
       case "generate": {
@@ -63,7 +68,7 @@ export async function POST(req: NextRequest) {
       }
       case "humanize": return NextResponse.json(await humanize(ctx, String(b.text), String(b.instruction ?? "")));
       case "peers": return NextResponse.json(await learnPeers(ctx, b.peers as PeerInput[]));
-      case "replies": return NextResponse.json(await replies(ctx, b.items as { handle: string; body: string; url: string }[]));
+      case "replies": return NextResponse.json(await replies(ctx, b.items as ReplyItem[]));
       case "strategy": return NextResponse.json(await strategy(ctx, String(b.analytics ?? ""), today()));
       case "ideas": {
         const pool = await buildPool((b.recent as string[]) ?? [], ["none"]);

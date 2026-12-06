@@ -252,6 +252,140 @@ const VIEWS: { id: View; label: string; hint: string }[] = [
 
 const PEER_QUERIES = ["markets", "investing", "macro", "stocks", "finance student", "equity research", "hedge fund", "quant"];
 
+// ── Daily reply engine: 10 rising + 10 big finance creators, each with something anyone can comment on ──
+
+interface OTarget { handle: string; name: string; bio: string; photo: string; publication: string | null; followers: number | null; subscribers: string | null; tier: "rising" | "big"; kind: "note" | "post"; targetId: string; url: string; date: string; text: string; title?: string; likes: number; replies: number }
+interface OQueue { day: string; rising: OTarget[]; big: OTarget[]; scanned: number; pools: { rising: number; big: number } }
+type ODone = Record<string, { day: string; status: "replied" | "skipped" }>;
+
+function ReplyEngine({ ctx, self, active, addUsage }: { ctx: Ctx; self: string; active: boolean; addUsage: (u?: Usage[]) => void }) {
+  const [queue, setQueue, qReady] = useStore<OQueue | null>("ng.out.queue", null);
+  const [shown, setShown] = useStore<Record<string, string>>("ng.out.shown", {});
+  const [subscribed, setSubscribed] = useStore<string[]>("ng.out.subscribed", []);
+  const [done, setDone] = useStore<ODone>("ng.out.done", {});
+  const [drafts, setDrafts] = useStore<Record<string, { reply: string; angle: string }>>("ng.out.drafts", {});
+  const [busy, setBusy] = useState(""), [err, setErr] = useState(""), [bulk, setBulk] = useState(""), [showBulk, setShowBulk] = useState(false);
+  const today = dayKey();
+  const subSet = useMemo(() => new Set(subscribed.map((h) => h.toLowerCase())), [subscribed]);
+
+  const find = useCallback(async (more = false) => {
+    setBusy("find"); setErr("");
+    try {
+      const exclude = [...subscribed, ...(more && queue ? [...queue.rising, ...queue.big].map((t) => t.handle) : [])];
+      const r = await api<Omit<OQueue, "day">>({ action: "outreach", day: today, self, exclude, shown });
+      setQueue({ day: today, ...r });
+      setShown((s) => { const n = { ...s }; for (const t of [...r.rising, ...r.big]) n[t.handle.toLowerCase()] = today; return n; });
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(""); }
+  }, [today, self, subscribed, shown, queue, setQueue, setShown]);
+
+  // First visit of the day: build the queue automatically (public data only, no AI cost).
+  const auto = useRef(false);
+  useEffect(() => { if (active && qReady && !auto.current && queue?.day !== today) { auto.current = true; void find(); } }, [active, qReady, queue, today, find]);
+
+  const visible = (ts: OTarget[]) => ts.filter((t) => !subSet.has(t.handle.toLowerCase()) && done[t.targetId]?.status !== "skipped");
+  const rising = visible(queue?.rising ?? []), big = visible(queue?.big ?? []);
+  const all = [...rising, ...big], replied = all.filter((t) => done[t.targetId]?.status === "replied").length;
+  const streak = useMemo(() => {
+    const days = new Set(Object.values(done).filter((d) => d.status === "replied").map((d) => d.day));
+    let n = 0; const d = new Date(); if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
+    while (days.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }, [done]);
+  const totalReplied = Object.values(done).filter((d) => d.status === "replied").length;
+
+  const draftAll = async () => {
+    const items = all.filter((t) => !drafts[t.targetId] && done[t.targetId]?.status !== "replied");
+    if (!items.length) return;
+    setBusy("draft"); setErr("");
+    try {
+      const r = await api<{ replies: { index: number; reply: string; angle: string }[]; usage: Usage[] }>({ action: "replies", ctx, items: items.map((t) => ({ handle: t.handle, body: t.text, url: t.url, kind: t.kind, title: t.title, tier: t.tier, followers: t.followers })) });
+      addUsage(r.usage);
+      setDrafts((d) => { const n = { ...d }; for (const x of r.replies) if (items[x.index]) n[items[x.index].targetId] = { reply: x.reply, angle: x.angle }; return n; });
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(""); }
+  };
+  const markSub = (h: string) => setSubscribed((s) => [...new Set([...s, h.toLowerCase()])]);
+  const post = (t: OTarget) => {
+    const d = drafts[t.targetId]?.reply;
+    if (d) void navigator.clipboard.writeText(d);
+    window.open(t.url, "_blank", "noopener");
+    setDone((x) => ({ ...x, [t.targetId]: { day: today, status: "replied" } }));
+  };
+
+  const targetCard = (t: OTarget) => {
+    const dr = drafts[t.targetId], isDone = done[t.targetId]?.status === "replied";
+    return (
+      <div key={t.targetId} className={`rounded-lg border p-3 text-[12.5px] ${isDone ? "border-[#bbf7d0] bg-[#f0fdf4]" : "border-[#e5e7eb] bg-white"}`}>
+        <div className="flex items-start gap-2.5">
+          {t.photo ? <img src={t.photo} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" /> : <div className="h-8 w-8 shrink-0 rounded-full bg-[#e5e7eb]" />}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-1.5">
+              <a href={`https://substack.com/@${t.handle}`} target="_blank" rel="noreferrer" className="font-semibold text-[#0c1b38] hover:underline">{t.name}</a>
+              <span className="text-[#9ca3af]">@{t.handle}</span>
+            </div>
+            <div className="truncate text-[11.5px] text-[#6b7280]">{fmtN(t.followers)} followers{t.publication ? ` · ${t.publication}` : ""}</div>
+          </div>
+          <span className="shrink-0 rounded-full bg-[#ecfdf5] px-2 py-0.5 text-[10.5px] font-medium text-[#047857]" title={t.kind === "note" ? "Replies on this Note are open to everyone" : "Free post with comments open to everyone"}>✓ free to {t.kind === "note" ? "reply" : "comment"}</span>
+        </div>
+        <div className="mt-2 text-[11px] text-[#6b7280]">{t.kind === "note" ? "Note" : "Article"} · {new Date(t.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {t.likes}♥ {t.replies}💬{t.replies < 3 ? " · early, your reply will sit near the top" : ""}</div>
+        {t.title && <div className="mt-1 font-semibold text-[#0c1b38]">{t.title}</div>}
+        <div className="mt-1 line-clamp-4 whitespace-pre-wrap text-[#374151]">{t.text}</div>
+        {dr && (
+          <div className="mt-2 rounded-md bg-[#f0f7ff] p-2">
+            <div className="text-[11px] text-[#2f6fde]">{dr.angle} · Human {lint(dr.reply).score}</div>
+            <textarea value={dr.reply} onChange={(e) => setDrafts((d) => ({ ...d, [t.targetId]: { ...d[t.targetId], reply: e.target.value } }))} rows={3} className="mt-1 w-full rounded border border-[#dbeafe] bg-white p-1.5 text-[12.5px]" />
+          </div>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <button className={isDone ? btnTiny : "rounded-md bg-[#0c1b38] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-[#1a2d55]"} onClick={() => post(t)}>{isDone ? "Replied ✓ (open again)" : dr ? "Copy reply & open" : "Open to reply"}</button>
+          <button className={btnTiny} title="You're subscribed to / following them: never show again" onClick={() => markSub(t.handle)}>Already subscribed: hide forever</button>
+          {!isDone && <button className={btnTiny} onClick={() => setDone((x) => ({ ...x, [t.targetId]: { day: today, status: "skipped" } }))}>Skip</button>}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <Section title="Daily 20: reply engine" right={
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11.5px] text-[#6b7280]">{replied}/{all.length} today · {streak}-day streak · {totalReplied} all-time</span>
+        <button className={btnGhost} disabled={!!busy} onClick={() => find(queue?.day === today)}>{queue?.day === today ? "Find 20 more" : "Find today’s 20"}</button>
+        <button className={btnPrimary} disabled={!!busy || !all.length} onClick={draftAll}>Draft all replies</button>
+      </div>}>
+      <div className="mb-3 text-[12px] leading-relaxed text-[#6b7280]">
+        Every day: 10 <b>rising</b> finance creators (under 4k followers, likely to reply and follow back) and 10 <b>big</b> ones (15k+, whose audience reads the top replies). Each comes with one fresh Note or free article where <b>anyone can comment</b>; notes limited to subscribers and paid-only comments are filtered out. Nobody repeats: rising creators never come back, big ones only after 30 days, and anyone you mark as subscribed is gone for good.
+      </div>
+      {err && <div className="mb-3"><Err msg={err} onClose={() => setErr("")} /></div>}
+      {busy === "find" && <div className="mb-3"><Spinner text="Scanning finance Substack: rotating searches + the Finance leaderboard, then checking each creator’s latest Note for open replies (≈1–2 min)…" /></div>}
+      {busy === "draft" && <div className="mb-3"><Spinner text={`Drafting ${all.filter((t) => !drafts[t.targetId]).length} replies: punchy for big accounts, conversational for rising ones…`} /></div>}
+      {queue && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          {([["Rising creators", rising, "Build real relationships: they notice every reply."], ["Big creators", big, "Borrow their audience: be the best reply under the post."]] as const).map(([title, ts, sub]) => (
+            <div key={title} className="space-y-2.5">
+              <div><div className="text-[13px] font-semibold text-[#0c1b38]">{title} <span className="font-normal text-[#9ca3af]">({ts.length})</span></div><div className="text-[11.5px] text-[#6b7280]">{sub}</div></div>
+              {ts.map(targetCard)}
+              {!ts.length && busy !== "find" && <div className="text-[12px] text-[#6b7280]">Nothing left in this tier today. “Find 20 more” scans a new slice.</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 border-t border-[#f3f4f6] pt-2 text-[11.5px] text-[#6b7280]">
+        {queue && <>Scanned {queue.scanned} creators · {queue.pools.rising} rising and {queue.pools.big} big candidates you haven’t seen. </>}
+        Hidden as subscribed: {subscribed.length}. <button className="text-[#2f6fde] underline" onClick={() => setShowBulk((v) => !v)}>Paste the people you already follow</button>
+        {showBulk && (
+          <div className="mt-2 space-y-1.5">
+            <textarea value={bulk} onChange={(e) => setBulk(e.target.value)} rows={3} placeholder="@handle, substack.com/@handle or name.substack.com, one per line or comma-separated" className={inp} />
+            <div className="flex gap-2">
+              <button className={btnTiny} onClick={() => { const hs = bulk.split(/[\s,]+/).map((x) => x.trim().replace(/^https?:\/\//, "").replace(/^substack\.com\/@/, "").replace(/^@/, "").replace(/\.substack\.com.*$/, "").replace(/\/.*$/, "")).filter(Boolean); setSubscribed((s) => [...new Set([...s, ...hs.map((h) => h.toLowerCase())])]); setBulk(""); setShowBulk(false); }}>Hide these forever</button>
+              {subscribed.length > 0 && <button className={btnTiny} onClick={() => setSubscribed([])}>Clear list</button>}
+            </div>
+            {subscribed.length > 0 && <div className="text-[11px] text-[#9ca3af]">{subscribed.map((h) => `@${h}`).join(", ")}</div>}
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 export default function NotesGenerator({ active, onChart, brand }: { active: boolean; onChart: (x: string | { spec?: FreeSpec; text?: string }) => void; brand: Brand }) {
   const [view, setView] = useState<View>("today");
   const [f, setF, fReady] = useStore<Fields>("ng.fields", DEFAULT_FIELDS);
@@ -473,7 +607,7 @@ With chart: ${agg((d) => (d.chartSpec ? "chart" : "no chart"))}`;
             <div className="mb-1 font-semibold text-[#0c1b38]">Daily routine (≈25 min)</div>
             1. Generate, then edit until each one sounds like you (edits teach the voice).<br />
             2. Post 3–5 spread through the day; quiet hours (6–8am ET, weekends) have a small edge.<br />
-            3. <button className="text-[#2f6fde] underline" onClick={() => setView("peers")}>Reply to 5 peer notes</button>: the cheapest distribution there is.<br />
+            3. <button className="text-[#2f6fde] underline" onClick={() => setView("peers")}>Reply to today’s 20 creators</button>: 10 rising + 10 big, all open to free comments.<br />
             4. Restack one good finance post with a line of your own.<br />
             5. Sync and mark what you posted.
           </div>
@@ -637,6 +771,7 @@ With chart: ${agg((d) => (d.chartSpec ? "chart" : "no chart"))}`;
   const feed = useMemo(() => peers.flatMap((pr) => pr.notes.slice(0, 6).map((n) => ({ ...n, handle: pr.handle, name: pr.name }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30), [peers]);
   const peersView = (
     <div className="space-y-4">
+      <ReplyEngine ctx={ctx} self={f.handle} active={active && view === "peers"} addUsage={addUsage} />
       <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
         <Section title="Creators to learn from" right={<button className={btnGhost} disabled={!!busy} onClick={() => run("search", async () => { const r = await api<{ results: typeof found }>({ action: "search", queries: PEER_QUERIES }); setFound(r.results.sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0)).slice(0, 30)); })}>Discover finance creators</button>}>
           <div className="flex gap-2">

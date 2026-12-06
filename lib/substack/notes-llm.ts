@@ -246,11 +246,16 @@ export async function learnPeers(c: Ctx, peers: PeerInput[]) {
   return { ...data, usage: [usage] };
 }
 
-export async function replies(c: Ctx, items: { handle: string; body: string; url: string }[]) {
+export interface ReplyItem { handle: string; body: string; url: string; kind?: "note" | "post"; title?: string; tier?: "rising" | "big"; followers?: number | null }
+export async function replies(c: Ctx, items: ReplyItem[]) {
   const { data, usage } = await structured(WRITER_MODEL,
-    `Draft thoughtful replies from the writer to other creators’ Notes. Replies are the cheapest distribution on Substack: they put the writer in front of that creator’s audience. Each reply adds something: a number from the writer’s own work, a sharp follow-up question, a respectful counterpoint, or a related observation. 1–3 sentences. Never flattery-only (“Great post!”), never self-promotion, never links.\n\n${ANTI_AI}`,
-    `${ctxBlock(c, { articles: 3, notes: 6 })}\n\nNOTES TO REPLY TO:\n${items.map((x, i) => `### ${i} @${x.handle}\n${x.body.slice(0, 1200)}`).join("\n\n")}`,
-    z.object({ replies: z.array(z.object({ index: z.number().int(), reply: z.string(), angle: z.string().describe("≤ 8 words") })) }), "low", 5000);
+    `Draft replies from the writer to other creators’ Notes and articles. Replies are the cheapest distribution on Substack: they put the writer in front of that creator’s audience, and a good one earns profile clicks and follows. Each reply adds something: a number from the writer’s own work, a sharp follow-up question, a respectful counterpoint, or a related observation. Never flattery-only (“Great post!”), never self-promotion, never links, never “I wrote about this”.
+- BIG creators (tens of thousands of followers): their audience reads the top replies. Write the reply a smart reader would like: one specific, slightly surprising point in 1–2 sentences. No questions aimed only at the creator.
+- RISING creators (small accounts): these become peers and mutual restacks. Be warmer and more conversational, engage with their specific argument, and end with a genuine question they’d want to answer. 2–3 sentences.
+- ARTICLE comments: reference something specific from the excerpt; the commenter has clearly read it.
+Each reply must open differently from the others; no two may share a structure.\n\n${ANTI_AI}`,
+    `${ctxBlock(c, { articles: 3, notes: 6 })}\n\nITEMS TO REPLY TO:\n${items.map((x, i) => `### ${i} @${x.handle} · ${x.tier === "big" ? "BIG" : x.tier === "rising" ? "RISING" : "PEER"} creator${x.followers ? ` (${x.followers.toLocaleString("en-US")} followers)` : ""} · ${x.kind === "post" ? `ARTICLE “${x.title ?? ""}”` : "NOTE"}\n${x.body.slice(0, 1200)}`).join("\n\n")}`,
+    z.object({ replies: z.array(z.object({ index: z.number().int(), reply: z.string(), angle: z.string().describe("≤ 8 words") })) }), "low", 8000);
   return { replies: data.replies, usage: [usage] };
 }
 
